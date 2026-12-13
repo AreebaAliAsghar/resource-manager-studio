@@ -1,0 +1,10 @@
+# Keep Unix line endings everywhere: these files are used in WSL and on QNX,
+# where Makefiles, shell scripts and generated C code break with CRLF.
+* text=auto eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.mp4 binary
