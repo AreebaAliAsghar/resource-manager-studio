@@ -191,3 +191,76 @@ def generate(
         lines = content.count("\n")
         console.print(f"    {rel:<28} {lines:>4} lines", highlight=False)
     console.print(f"  Next: [bold]cd {out_dir} && make[/bold]  (inside the QNX environment)", highlight=False)
+
+
+# --------------------------------------------------------------------------
+# resmgr target init | check
+# --------------------------------------------------------------------------
+
+target_app = typer.Typer(help="Set up and check the connection to the QNX target.", no_args_is_help=True)
+app.add_typer(target_app, name="target")
+
+TargetFileOption = Annotated[
+    Optional[Path],
+    typer.Option("--config", "-c", help="Target settings file (default: ./target.yaml, or $RESMGR_TARGET)."),
+]
+
+
+def _target_error_exit(message: str, hint: str = "", json_output: bool = False) -> None:
+    if json_output:
+        print(json.dumps({"ok": False, "error": message, "hint": hint}, indent=2))
+    else:
+        err_console.print(f"[red]✗[/red] {message}", highlight=False, soft_wrap=True)
+        if hint:
+            err_console.print(f"  {hint}", highlight=False, soft_wrap=True)
+    raise typer.Exit(ExitCode.TARGET_ERROR)
+
+
+@target_app.command("init")
+def target_init(
+    config: TargetFileOption = None,
+    force: Annotated[bool, typer.Option("--force", "-f", help="Overwrite an existing file.")] = False,
+) -> None:
+    """Write a target.yaml with defaults for the VM from scripts/qnx-vm/."""
+    from resmgr_studio.target import TargetConfig
+    from resmgr_studio.target.config import config_path
+
+    path = config_path(config)
+    if path.exists() and not force:
+        _target_error_exit(f"{path} already exists.", "Use --force to overwrite it.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(TargetConfig().to_yaml(), encoding="utf-8")
+    console.print(f"[green]✓[/green] Created [bold]{path}[/bold]", highlight=False)
+    console.print("  Next: [bold]resmgr target check[/bold]")
+
+
+@target_app.command("check")
+def target_check(
+    config: TargetFileOption = None,
+    json_output: Annotated[bool, typer.Option("--json", help="Print machine-readable results.")] = False,
+) -> None:
+    """Connect to the target and confirm it is QNX 8.0 on x86_64."""
+    from resmgr_studio.target import SshTransport, TargetConfigError, TargetError, TargetRunner, load_target_config
+
+    try:
+        cfg = load_target_config(config)
+    except TargetConfigError as err:
+        _target_error_exit(err.message, json_output=json_output)
+        return
+    runner = TargetRunner(cfg, SshTransport(cfg))
+    try:
+        info = runner.check()
+    except TargetError as err:
+        _target_error_exit(err.message, err.hint, json_output)
+        return
+
+    source = str(cfg.source) if cfg.source else "built-in defaults (no target.yaml)"
+    if json_output:
+        print(json.dumps({"ok": True, "target": cfg.address, "settings": source, **info.to_dict()}, indent=2))
+        return
+    console.print(
+        f"[green]✓[/green] Connected to [bold]{info.hostname}[/bold] at {cfg.address}: "
+        f"{info.system} {info.release} on {info.arch}, {info.rtt_ms:.0f} ms round trip",
+        highlight=False, soft_wrap=True,
+    )
+    console.print(f"  Settings: {source}", highlight=False)
