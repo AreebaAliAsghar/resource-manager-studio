@@ -292,7 +292,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         return reply_with(ctp, msg, &value, sizeof value);
     }
     default:
-        return ENOSYS;
+        return ENOTTY; /* QNX's documented error for an unsupported dcmd */
     }
 }
 

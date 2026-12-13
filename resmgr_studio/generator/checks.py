@@ -221,8 +221,8 @@ def plan_checks(d: DeviceCtx) -> list[Check]:
         checks.extend(_command_checks(d, sim, c))
 
     unknown = f"__DION(_DCMD_MISC, 0x{UNKNOWN_DCMD_NUMBER:02x})"
-    checks.append(Check("devctl_unknown", "unknown", "an unknown command fails with ENOSYS",
-                        dcmd=unknown, expect_err="ENOSYS"))
+    checks.append(Check("devctl_unknown", "unknown", "an unknown command fails with ENOTTY",
+                        dcmd=unknown, expect_err="ENOTTY"))
     return checks
 
 

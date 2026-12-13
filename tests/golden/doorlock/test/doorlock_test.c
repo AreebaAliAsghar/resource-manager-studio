@@ -107,6 +107,7 @@ static const char *err_name(int err)
     case EINVAL: return "EINVAL";
     case EROFS:  return "EROFS";
     case ENOSYS: return "ENOSYS";
+    case ENOTTY: return "ENOTTY";
     case EBADF:  return "EBADF";
     case ENOENT: return "ENOENT";
     case EACCES: return "EACCES";
@@ -405,8 +406,8 @@ int main(void)
         }
     }
 
-    /* devctl_unknown: an unknown command fails with ENOSYS */
-    check_devctl("devctl_unknown", __DION(_DCMD_MISC, 0x7f), NULL, 0, ENOSYS, NULL);
+    /* devctl_unknown: an unknown command fails with ENOTTY */
+    check_devctl("devctl_unknown", __DION(_DCMD_MISC, 0x7f), NULL, 0, ENOTTY, NULL);
 
     if (fd != -1) {
         close(fd);

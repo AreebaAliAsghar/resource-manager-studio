@@ -167,7 +167,7 @@ It overrides these handlers:
 |---|---|
 | `io_read` | Renders `read.format` from the current state into a buffer and honours `ocb->offset`, so `cat` ends cleanly. Returns 0 bytes at end of file. Updates access times through `iofunc_read_verify()`. |
 | `io_write` | Checks permissions with `iofunc_write_verify()`. Reads the payload with `resmgr_msgget()` (bounded to 256 bytes), parses and validates it against `write.target`, then updates state. Returns `EINVAL` for bad input and `EROFS` if there is no write target. |
-| `io_devctl` | Passes standard commands to `iofunc_devctl_default()` first. Then handles each spec command: `get` copies the field into the reply, `set` validates and stores it, `action` applies the fixed value. Unknown commands return `ENOSYS`. |
+| `io_devctl` | Passes standard commands to `iofunc_devctl_default()` first. Then handles each spec command: `get` copies the field into the reply, `set` validates and stores it, `action` applies the fixed value. Unknown commands return `ENOTTY`, the error QNX documents for an unsupported `dcmd`. |
 
 Other details:
 - Startup options: `-v` for verbose logging. The process runs in the foreground; the runner manages its lifetime.
@@ -218,7 +218,7 @@ The verification client is generated from the spec, cross-compiled, and **run on
 | `devctl_get_<CMD>` | Returns the current field value |
 | `devctl_set_<CMD>` | The new value can be read back with a matching `get` (or through `read`) |
 | `devctl_action_<CMD>` | The field changes to the configured value |
-| `devctl_unknown` | An unknown command returns `ENOSYS` |
+| `devctl_unknown` | An unknown command returns `ENOTTY` |
 
 **Sample values** are chosen automatically for each type: for `int32`, `0`, `-5` and `1234`; for `enum`, every value; for `bool`, both values; for `string`, a short and a maximum-length value.
 
@@ -237,7 +237,7 @@ The runner manages the connection to QNX 8.0 running in QEMU, using **ssh and sc
 ### 5.1 Configuration (`target.yaml`, created by `resmgr target init`)
 
 ```yaml
-host: 127.0.0.1        # confirmed during environment setup
+host: 127.0.0.1        # QEMU user-mode networking forwards this port to the VM's ssh
 port: 2222
 user: root
 identity_file: ~/.ssh/qnx_vm
@@ -383,6 +383,7 @@ qnx-hackathon/
 │   └── server/                   # FastAPI app
 ├── dashboard/                    # React + TypeScript + Vite
 ├── examples/                     # thermo.yaml, doorlock.yaml, led.yaml
+├── scripts/qnx-vm/               # build-image.sh, start-vm.sh, stop-vm.sh
 ├── schema/                       # device-spec.schema.json (generated)
 ├── tests/                        # pytest: spec, generator golden files, CLI, pipeline (target mocked)
 ├── docs/                         # prompts, tutorial, architecture
@@ -441,12 +442,28 @@ If the plan slips, reliability and the demo path come first. Polish waits until 
 
 ---
 
-## 14. Open questions (to settle during environment setup)
+## 14. Open questions
 
-1. **QEMU networking and ssh:** what address and port does the `mkqnximage` VM expose, and is an ssh server enabled in the default image? This determines the defaults in `target.yaml`.
-2. **Toolchain variant:** confirm that `qcc -Vgcc_ntox86_64` matches the QEMU image's architecture.
-3. **Claude API key:** confirm a key is available for the AI assistant.
-4. **Hackathon rules:** confirm the exact submission requirements on the official Devpost rules page (video length, licence, eligibility of the tutorial).
+### Settled during environment setup (13 Dec)
+
+1. **QEMU networking and ssh. Settled.**
+   - `mkqnximage --ssh-ident=<key>.pub` builds an image that starts `sshd` and lets root log in with that key.
+   - The SDK's own launcher (`mkqnximage --run`) wants a network bridge, which needs `sudo`. We use `mkqnximage` only to build the image, and boot it ourselves with QEMU user-mode networking, forwarding `127.0.0.1:2222` to the VM's port 22.
+   - No sudo is needed. The guest gets its address by DHCP, and the `target.yaml` defaults stand as written.
+   - The steps are scripted in `scripts/qnx-vm/`. Boot to ssh takes about 15 s with KVM.
+2. **Toolchain variant. Settled.**
+   - `qcc -Vgcc_ntox86_64` (GCC 12.2.0) produces x86_64 binaries that run on the image. `uname` reports `QNX 8.0.0 x86pc x86_64`.
+   - Binaries copy across with plain `scp`, so the legacy `-O` flag isn't needed. Running from `/tmp` is fine.
+3. **Unknown `devctl` commands. Settled: the spec was wrong.**
+   - The first run on real QNX showed the error an unknown command must give.
+   - The QNX 8.0 `devctl()` documentation lists `ENOTTY` ("the device doesn't support the dcmd command") and does not list `ENOSYS`.
+   - The generated driver now returns `ENOTTY`, and §3 and §4 have been updated.
+   - **Result:** all three examples and all seven template variants pass every check on QNX 8.0.
+
+### Still open
+
+4. **Claude API key:** confirm a key is available for the AI assistant.
+5. **Hackathon rules:** confirm the exact submission requirements on the official Devpost rules page (video length, licence, eligibility of the tutorial).
 
 ---
 

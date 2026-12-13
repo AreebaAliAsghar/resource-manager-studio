@@ -110,7 +110,7 @@ SABOTAGE = [
     ("doorlock", ("state.lock_state = DOORLOCK_LOCK_STATE_LOCKED;", "state.lock_state = DOORLOCK_LOCK_STATE_UNLOCKED;"),
      "devctl_action_LOCK"),
     ("led", ("if (value >= LED_MODE_COUNT) {", "if (value > 99) {"), "devctl_set_SET_MODE_invalid"),
-    ("led", ("    default:\n        return ENOSYS;", "    default:\n        return EOK;"), "devctl_unknown"),
+    ("led", ("    default:\n        return ENOTTY;", "    default:\n        return EOK;"), "devctl_unknown"),
 ]
 
 

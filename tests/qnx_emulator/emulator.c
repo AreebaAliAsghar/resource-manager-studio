@@ -308,7 +308,7 @@ int devctl(int fd, int dcmd, void *data, size_t nbytes, int *info)
         return status;
     }
     if (status == _RESMGR_DEFAULT) {
-        return ENOSYS;
+        return ENOTTY; /* what QNX's devctl() reports for an unhandled dcmd */
     }
     if (g_ctx.iov[0].base == &msg->o && g_ctx.iov[0].len > sizeof msg->o) {
         size_t payload = g_ctx.iov[0].len - sizeof msg->o;

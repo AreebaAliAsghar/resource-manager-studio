@@ -431,11 +431,11 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
 {% endif %}
 {% endfor %}
     default:
-        return ENOSYS;
+        return ENOTTY; /* QNX's documented error for an unsupported dcmd */
     }
 {% else %}
     (void)ctp;
-    return ENOSYS; /* this device defines no commands of its own */
+    return ENOTTY; /* this device defines no commands of its own */
 {% endif %}
 }
 
