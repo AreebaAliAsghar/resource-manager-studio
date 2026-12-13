@@ -339,10 +339,15 @@ A single `Pipeline` class runs the stages in order and publishes **events**. Bot
 | `GET /api/templates` · `GET /api/templates/{name}` | Example specs |
 | `POST /api/spec/validate` | Validate a spec and return structured errors |
 | `POST /api/generate` | Return the generated files as JSON (`{path: content}`) |
-| `POST /api/runs` | Start a full pipeline run and return the `run_id` |
-| `GET /api/runs/{id}/events` | Stream the run's events (SSE) |
-| `GET /api/runs/{id}` | Final report |
+| `GET /api/schema` | The device spec JSON Schema, for live validation in the YAML editor |
+| `POST /api/runs` | Queue a run (`run`, or `test` to reuse the existing build). Returns the `run_id` and its place in the queue |
+| `GET /api/runs` | Recent runs, newest first |
+| `GET /api/runs/{id}/events` | Stream the run's events (SSE). Each event has a sequence number, so a reconnecting browser can resume with `Last-Event-ID`. An `end` event closes the stream |
+| `GET /api/runs/{id}` | Status, plus the full report once finished |
+| `GET /api/runs/{id}/report.json` | Download the report |
 | `POST /api/ai/draft` | Turn a description into a draft spec and its validation result |
+
+The server takes specs as text only, never as file paths, and caps them at 64 KB. It writes only under its output folder, and it listens on 127.0.0.1 unless told otherwise. Runs execute one at a time, in order, on one worker thread.
 
 **Acceptance criteria**
 - The full demo flow (describe → draft → review → run → report) works from the dashboard, in a Windows browser connected to the server in WSL.

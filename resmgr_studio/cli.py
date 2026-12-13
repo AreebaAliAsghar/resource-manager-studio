@@ -347,6 +347,42 @@ def run(spec: SpecArgument, output: OutputOption = Path("build"), config: Config
 
 
 # --------------------------------------------------------------------------
+# resmgr serve
+# --------------------------------------------------------------------------
+
+DEFAULT_DASHBOARD = Path(__file__).resolve().parent.parent / "dashboard" / "dist"
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+@app.command()
+def serve(
+    port: Annotated[int, typer.Option("--port", "-p", help="Port to listen on.")] = 8000,
+    host: Annotated[str, typer.Option("--host", help="Address to listen on. Keep 127.0.0.1 unless you need remote access.")] = "127.0.0.1",
+    output: OutputOption = Path("build"),
+    config: ConfigOption = None,
+    dashboard: Annotated[
+        Optional[Path], typer.Option("--dashboard", help="Folder with the built dashboard (default: dashboard/dist).")
+    ] = None,
+) -> None:
+    """Start the dashboard and its API."""
+    import uvicorn
+
+    from resmgr_studio.server.app import create_app
+
+    static = dashboard or DEFAULT_DASHBOARD
+    if host not in LOOPBACK:
+        err_console.print(f"[yellow]![/yellow] Listening on {host}: anyone who can reach this machine can start runs "
+                          "on your QNX target. There is no login.", highlight=False)
+    web = create_app(output_dir=output, target_config_path=config, static_dir=static)
+    shown = "localhost" if host in LOOPBACK else host
+    console.print(f"[green]✓[/green] ResMgr Studio on [bold]http://{shown}:{port}[/bold]"
+                  + ("" if (static / "index.html").is_file() else "  (API only: the dashboard is not built yet)"),
+                  highlight=False)
+    console.print(f"  API docs: http://{shown}:{port}/docs   ·   Ctrl+C to stop", highlight=False)
+    uvicorn.run(web, host=host, port=port, log_level="warning")
+
+
+# --------------------------------------------------------------------------
 # resmgr target init | check
 # --------------------------------------------------------------------------
 
