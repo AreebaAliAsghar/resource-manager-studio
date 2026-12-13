@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+
+# Node / dashboard
+node_modules/
+dashboard/dist/
+
+# Generated output and run history
+build/
+
+# Local target configuration (may contain host details)
+target.yaml
+
+# Secrets: never commit these
+.env
+.env.*
+*.pem
+*.key
+id_*
+*.lic
+qnx_license*
+.qnx/
+
+# QNX SDP and VM images (installed locally, never committed)
+qnx800/
+qnxsoftwarecenter/
+*.qcow2
+*.img
+local/
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

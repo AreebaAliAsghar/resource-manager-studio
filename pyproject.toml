@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "resmgr-studio"
+version = "0.1.0"
+description = "Describe a device and get a working, tested QNX resource manager in about a minute."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "Areeba Ali Asghar" }]
+keywords = ["qnx", "resource-manager", "rtos", "code-generation", "developer-tools"]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Code Generators",
+    "Topic :: Software Development :: Embedded Systems",
+]
+dependencies = [
+    "typer>=0.12",
+    "rich>=13.7",
+    "pydantic>=2.7",
+    "jinja2>=3.1",
+    "pyyaml>=6.0",
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.30",
+    "anthropic>=0.40",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.2", "httpx>=0.27"]
+
+[project.scripts]
+resmgr = "resmgr_studio.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["resmgr_studio*"]
+
+[tool.setuptools.package-data]
+resmgr_studio = ["generator/templates/*.j2", "ai/prompts/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
