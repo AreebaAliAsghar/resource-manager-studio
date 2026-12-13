@@ -60,12 +60,21 @@ def _dump_spec(spec: DeviceSpec) -> str:
 
 
 def write_project(files: dict[str, str], out_dir: Path) -> list[Path]:
-    """Write generated files under ``out_dir`` with Unix line endings."""
+    """Write generated files under ``out_dir`` with Unix line endings.
+
+    A file whose content is already identical is left untouched, so its
+    timestamp stays put and `make` only rebuilds what actually changed.
+    """
     written = []
     for rel, content in files.items():
         path = out_dir / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", encoding="utf-8", newline="\n") as fh:
-            fh.write(content)
+        unchanged = False
+        if path.is_file():
+            with path.open("r", encoding="utf-8", newline="") as fh:
+                unchanged = fh.read() == content
+        if not unchanged:
+            with path.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(content)
         written.append(path)
     return written

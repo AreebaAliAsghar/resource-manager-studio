@@ -194,6 +194,151 @@ def generate(
 
 
 # --------------------------------------------------------------------------
+# resmgr build | deploy | test | run  (the pipeline, spec §7)
+# --------------------------------------------------------------------------
+
+
+def _duration(ms: float | None) -> str:
+    if ms is None:
+        return ""
+    return f"{ms:.0f} ms" if ms < 1000 else f"{ms / 1000:.1f} s"
+
+
+class PipelinePrinter:
+    """Prints pipeline events as they happen."""
+
+    def __init__(self, out: Console, verbose: bool = False) -> None:
+        self.out = out
+        self.verbose = verbose
+        self.build_lines: list[str] = []
+
+    def __call__(self, event) -> None:  # event: resmgr_studio.pipeline.Event
+        p = self.out.print
+        stage = f"{event.stage:<9}"
+        if event.status == "log":
+            if event.stage == "build":
+                self.build_lines.append(event.line or "")
+                if self.verbose:
+                    p(f"      [dim]{_escape(event.line)}[/dim]", highlight=False, soft_wrap=True)
+            else:
+                p(f"      {_escape(event.line)}", highlight=False, soft_wrap=True)
+        elif event.status == "check":
+            c = event.check or {}
+            if c.get("status") == "pass":
+                p(f"      [green]✓[/green] {c.get('check')}", highlight=False)
+            else:
+                mark = "[red]✗[/red]" if c.get("status") == "fail" else "[yellow]–[/yellow]"
+                p(f"      {mark} [bold]{c.get('check')}[/bold]: expected {c.get('expected')!r}, "
+                  f"got {c.get('actual')!r}", highlight=False, soft_wrap=True)
+                if c.get("detail"):
+                    p(f"          [dim]{_escape(c.get('detail'))}[/dim]", highlight=False, soft_wrap=True)
+        elif event.status == "passed":
+            p(f"  [green]✓[/green] {stage} {_escape(event.message):<52} [dim]{_duration(event.duration_ms)}[/dim]",
+              highlight=False, soft_wrap=True)
+        elif event.status == "failed":
+            if event.stage == "build" and self.build_lines and not self.verbose:
+                for line in self.build_lines[-40:]:
+                    p(f"      [dim]{_escape(line)}[/dim]", highlight=False, soft_wrap=True)
+            p(f"  [red]✗[/red] {stage} {_escape(event.message)}", highlight=False, soft_wrap=True)
+            if event.hint:
+                p(f"              [yellow]{_escape(event.hint)}[/yellow]", highlight=False, soft_wrap=True)
+        elif event.status == "skipped":
+            p(f"  [dim]–[/dim] [dim]{stage} skipped[/dim]", highlight=False)
+
+
+def _escape(text: object) -> str:
+    from rich.markup import escape
+
+    return escape(str(text or ""))
+
+
+def _print_outcome(out: Console, result, verbose: bool) -> None:  # result: PipelineResult
+    name = result.name or str(result.spec_path)
+    took = _duration(result.duration_ms)
+    r = result.report
+    target = result.target or {}
+    where = f" on {target.get('system', 'QNX')} {target.get('release', '')}".rstrip() if target else ""
+    out.print()
+    if result.result == "pass":
+        if r is not None:
+            out.print(f"[bold green]PASS[/bold green] [bold]{name}[/bold]: {r.passed_count}/{len(r.checks)} checks "
+                      f"passed{where} in {took}", highlight=False)
+        else:
+            out.print(f"[bold green]DONE[/bold green] [bold]{name}[/bold] in {took}", highlight=False)
+    elif result.result == "fail":
+        failed = r.failed_count + r.skipped_count if r else 0
+        total = len(r.checks) if r else 0
+        out.print(f"[bold red]FAIL[/bold red] [bold]{name}[/bold]: {failed} of {total} checks did not pass{where} "
+                  f"({took})", highlight=False)
+    else:
+        out.print(f"[bold red]ERROR[/bold red] [bold]{name}[/bold]: stopped at [bold]{result.failed_stage}[/bold] "
+                  f"({took})", highlight=False)
+
+    show_log = result.driver_log.strip() and (verbose or result.result != "pass")
+    if show_log:
+        out.print("[dim]Driver log:[/dim]")
+        for line in result.driver_log.strip().splitlines()[-20:]:
+            out.print(f"  [dim]{_escape(line)}[/dim]", highlight=False, soft_wrap=True)
+    if result.report_path:
+        out.print(f"[dim]Report: {result.report_path}[/dim]", highlight=False)
+
+
+def _run_pipeline_command(command: str, spec_path: Path, output: Path, config: Optional[Path],
+                          json_output: bool, verbose: bool) -> None:
+    from resmgr_studio.pipeline import Pipeline
+
+    listeners = []
+    if not json_output:
+        console.print(f"[bold]resmgr {command}[/bold] {spec_path}", highlight=False)
+        listeners.append(PipelinePrinter(console, verbose))
+    result = Pipeline(spec_path, command, output_dir=output, target_config_path=config, listeners=listeners).run()
+    if json_output:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        _print_outcome(console, result, verbose)
+    if result.exit_code != ExitCode.OK:
+        raise typer.Exit(result.exit_code)
+
+
+SpecArgument = Annotated[Path, typer.Argument(metavar="SPEC", help="The device spec, e.g. examples/thermo.yaml.")]
+OutputOption = Annotated[Path, typer.Option("--output", "-o", help="Parent folder; the project goes in <output>/<name>/.")]
+ConfigOption = Annotated[
+    Optional[Path],
+    typer.Option("--config", "-c", help="Target settings file (default: ./target.yaml, or $RESMGR_TARGET)."),
+]
+JsonOption = Annotated[bool, typer.Option("--json", help="Print the full result as JSON instead.")]
+VerboseOption = Annotated[bool, typer.Option("--verbose", "-v", help="Show compiler output and the driver log.")]
+
+
+@app.command()
+def build(spec: SpecArgument, output: OutputOption = Path("build"), json_output: JsonOption = False,
+          verbose: VerboseOption = False) -> None:
+    """Generate the project and compile it with qcc."""
+    _run_pipeline_command("build", spec, output, None, json_output, verbose)
+
+
+@app.command()
+def deploy(spec: SpecArgument, output: OutputOption = Path("build"), config: ConfigOption = None,
+           json_output: JsonOption = False, verbose: VerboseOption = False) -> None:
+    """Build, then copy the driver and test client to the QNX target."""
+    _run_pipeline_command("deploy", spec, output, config, json_output, verbose)
+
+
+@app.command("test")
+def test_command(spec: SpecArgument, output: OutputOption = Path("build"), config: ConfigOption = None,
+                 json_output: JsonOption = False, verbose: VerboseOption = False) -> None:
+    """Start the built driver on the target, run every check, stop it, and report."""
+    _run_pipeline_command("test", spec, output, config, json_output, verbose)
+
+
+@app.command()
+def run(spec: SpecArgument, output: OutputOption = Path("build"), config: ConfigOption = None,
+        json_output: JsonOption = False, verbose: VerboseOption = False) -> None:
+    """The whole pipeline: validate, generate, build, deploy, start, test, stop, report."""
+    _run_pipeline_command("run", spec, output, config, json_output, verbose)
+
+
+# --------------------------------------------------------------------------
 # resmgr target init | check
 # --------------------------------------------------------------------------
 
