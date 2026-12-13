@@ -13,11 +13,16 @@ LDFLAGS := -V$(TARGET)
 
 BIN     := bin
 DRIVER  := $(BIN)/doorlock_resmgr
+TEST    := $(BIN)/doorlock_test
 
-all: $(DRIVER)
+all: $(DRIVER) $(TEST)
 
 $(DRIVER): src/doorlock_resmgr.c src/doorlock_devctl.h | $(BIN)
 	$(CC) $(CFLAGS) -o $@ src/doorlock_resmgr.c $(LDFLAGS)
+
+# The verification client runs on QNX next to the driver and reports each check as JSON.
+$(TEST): test/doorlock_test.c src/doorlock_devctl.h | $(BIN)
+	$(CC) $(CFLAGS) -Isrc -o $@ test/doorlock_test.c $(LDFLAGS)
 
 $(BIN):
 	mkdir -p $(BIN)

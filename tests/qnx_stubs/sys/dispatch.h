@@ -13,7 +13,17 @@ typedef struct { void *base; size_t len; } iov_t;
 #define SETIOV(iov, b, n) ((iov)->base = (void *)(b), (iov)->len = (n))
 
 struct _msg_info { size_t msglen; size_t srcmsglen; };
-typedef struct _resmgr_context { int rcvid; struct _msg_info info; size_t offset; iov_t iov[1]; } resmgr_context_t;
+typedef struct _resmgr_context {
+    int rcvid;
+    struct _msg_info info;
+    size_t offset;
+    iov_t iov[1];
+    /* Fields used only by the host emulator (tests/qnx_emulator). */
+    int emu_type;
+    void *emu_msg;
+    void *emu_ocb;
+    size_t emu_nbytes;
+} resmgr_context_t;
 typedef struct _dispatch dispatch_t;
 typedef resmgr_context_t dispatch_context_t;
 typedef struct { unsigned nparts_max; unsigned msg_max_size; } resmgr_attr_t;
@@ -30,8 +40,8 @@ typedef union {
 
 #define _IO_READ_GET_NBYTES(msg) ((msg)->i.nbytes)
 #define _IO_WRITE_GET_NBYTES(msg) ((msg)->i.nbytes)
-#define _IO_SET_READ_NBYTES(ctp, n) ((void)(ctp), (void)(n))
-#define _IO_SET_WRITE_NBYTES(ctp, n) ((void)(ctp), (void)(n))
+#define _IO_SET_READ_NBYTES(ctp, n) ((ctp)->emu_nbytes = (n))
+#define _IO_SET_WRITE_NBYTES(ctp, n) ((ctp)->emu_nbytes = (n))
 #define _IO_INPUT_PAYLOAD(msg) ((void *)((char *)&(msg)->i + sizeof((msg)->i)))
 #define _IO_OUTPUT_PAYLOAD(msg) ((void *)((char *)&(msg)->o + sizeof((msg)->o)))
 

@@ -71,15 +71,21 @@ static volatile sig_atomic_t stop_requested = 0;
 
 static void log_msg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+/* Each log line is written with a single call, so lines never interleave
+ * with other output. */
 static void log_msg(const char *fmt, ...)
 {
+    char line[512];
+    int n = snprintf(line, sizeof line, "[led] ");
     va_list ap;
     va_start(ap, fmt);
-    fputs("[led] ", stdout);
-    vprintf(fmt, ap);
-    fputc('\n', stdout);
-    fflush(stdout);
+    vsnprintf(line + n, sizeof line - (size_t)n - 1, fmt, ap);
     va_end(ap);
+    size_t len = strlen(line);
+    line[len] = '\n';
+    line[len + 1] = '\0';
+    fputs(line, stdout);
+    fflush(stdout);
 }
 
 /* ------------------------------------------------------------------------
@@ -284,7 +290,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             return EBADF; /* changing state requires opening the device for writing */
         }
         state.power = true;
-        log_state("TURN_ON");
+        log_msg("TURN_ON: power = %s", state.power ? "true" : "false");
         return reply_with(ctp, msg, NULL, 0);
     }
     case LED_DCMD_TURN_OFF: {
@@ -292,7 +298,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             return EBADF; /* changing state requires opening the device for writing */
         }
         state.power = false;
-        log_state("TURN_OFF");
+        log_msg("TURN_OFF: power = %s", state.power ? "true" : "false");
         return reply_with(ctp, msg, NULL, 0);
     }
     case LED_DCMD_SET_MODE: {
@@ -309,7 +315,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             return EINVAL;
         }
         state.mode = (led_mode_t)value;
-        log_state("SET_MODE");
+        log_msg("SET_MODE: mode = %s", led_mode_names[state.mode]);
         return reply_with(ctp, msg, NULL, 0);
     }
     case LED_DCMD_GET_MODE: {
@@ -343,7 +349,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             }
         }
         memcpy(state.label, value.value, (size_t)(nul - value.value) + 1);
-        log_state("SET_LABEL");
+        log_msg("SET_LABEL: label = \"%s\"", state.label);
         return reply_with(ctp, msg, NULL, 0);
     }
     case LED_DCMD_GET_LABEL: {

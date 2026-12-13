@@ -65,15 +65,21 @@ static volatile sig_atomic_t stop_requested = 0;
 
 static void log_msg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+/* Each log line is written with a single call, so lines never interleave
+ * with other output. */
 static void log_msg(const char *fmt, ...)
 {
+    char line[512];
+    int n = snprintf(line, sizeof line, "[doorlock] ");
     va_list ap;
     va_start(ap, fmt);
-    fputs("[doorlock] ", stdout);
-    vprintf(fmt, ap);
-    fputc('\n', stdout);
-    fflush(stdout);
+    vsnprintf(line + n, sizeof line - (size_t)n - 1, fmt, ap);
     va_end(ap);
+    size_t len = strlen(line);
+    line[len] = '\n';
+    line[len + 1] = '\0';
+    fputs(line, stdout);
+    fflush(stdout);
 }
 
 /* ------------------------------------------------------------------------
@@ -250,13 +256,6 @@ static int reply_with(resmgr_context_t *ctp, io_devctl_t *msg, const void *data,
     return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o) + size);
 }
 
-/* True if the client sent at least `size` bytes of payload and all of it
- * arrived in our receive buffer. */
-static bool input_ok(resmgr_context_t *ctp, io_devctl_t *msg, size_t size)
-{
-    return msg->i.nbytes >= size && (size_t)ctp->info.msglen >= sizeof(msg->i) + size;
-}
-
 static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
 {
     /* Let the library handle the standard commands every device supports. */
@@ -271,7 +270,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             return EBADF; /* changing state requires opening the device for writing */
         }
         state.lock_state = DOORLOCK_LOCK_STATE_LOCKED;
-        log_state("LOCK");
+        log_msg("LOCK: lock_state = %s", doorlock_lock_state_names[state.lock_state]);
         return reply_with(ctp, msg, NULL, 0);
     }
     case DOORLOCK_DCMD_UNLOCK: {
@@ -279,7 +278,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             return EBADF; /* changing state requires opening the device for writing */
         }
         state.lock_state = DOORLOCK_LOCK_STATE_UNLOCKED;
-        log_state("UNLOCK");
+        log_msg("UNLOCK: lock_state = %s", doorlock_lock_state_names[state.lock_state]);
         return reply_with(ctp, msg, NULL, 0);
     }
     case DOORLOCK_DCMD_GET_STATE: {

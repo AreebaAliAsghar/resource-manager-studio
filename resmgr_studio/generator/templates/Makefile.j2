@@ -13,11 +13,16 @@ LDFLAGS := -V$(TARGET)
 
 BIN     := bin
 DRIVER  := $(BIN)/{{ d.name }}_resmgr
+TEST    := $(BIN)/{{ d.name }}_test
 
-all: $(DRIVER)
+all: $(DRIVER) $(TEST)
 
 $(DRIVER): src/{{ d.name }}_resmgr.c src/{{ d.name }}_devctl.h | $(BIN)
 	$(CC) $(CFLAGS) -o $@ src/{{ d.name }}_resmgr.c $(LDFLAGS)
+
+# The verification client runs on QNX next to the driver and reports each check as JSON.
+$(TEST): test/{{ d.name }}_test.c src/{{ d.name }}_devctl.h | $(BIN)
+	$(CC) $(CFLAGS) -Isrc -o $@ test/{{ d.name }}_test.c $(LDFLAGS)
 
 $(BIN):
 	mkdir -p $(BIN)

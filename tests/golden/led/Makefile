@@ -13,11 +13,16 @@ LDFLAGS := -V$(TARGET)
 
 BIN     := bin
 DRIVER  := $(BIN)/led_resmgr
+TEST    := $(BIN)/led_test
 
-all: $(DRIVER)
+all: $(DRIVER) $(TEST)
 
 $(DRIVER): src/led_resmgr.c src/led_devctl.h | $(BIN)
 	$(CC) $(CFLAGS) -o $@ src/led_resmgr.c $(LDFLAGS)
+
+# The verification client runs on QNX next to the driver and reports each check as JSON.
+$(TEST): test/led_test.c src/led_devctl.h | $(BIN)
+	$(CC) $(CFLAGS) -Isrc -o $@ test/led_test.c $(LDFLAGS)
 
 $(BIN):
 	mkdir -p $(BIN)

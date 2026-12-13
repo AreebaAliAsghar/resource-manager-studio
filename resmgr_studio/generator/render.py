@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
+from resmgr_studio.generator.checks import plan_checks
 from resmgr_studio.generator.context import DeviceCtx, build_context
 from resmgr_studio.spec.models import DeviceSpec
 
@@ -45,6 +46,7 @@ def generate(spec: DeviceSpec, spec_text: str | None = None) -> dict[str, str]:
     files = {
         f"src/{n}_resmgr.c": _env.get_template("resmgr.c.j2").render(d=d),
         f"src/{n}_devctl.h": _env.get_template("devctl.h.j2").render(d=d),
+        f"test/{n}_test.c": _env.get_template("test.c.j2").render(d=d, checks=plan_checks(d)),
         "Makefile": _env.get_template("Makefile.j2").render(d=d),
         "README.md": _env.get_template("README.md.j2").render(d=d, sample_write=_sample_write(d)),
         "spec.yaml": spec_text if spec_text is not None else _dump_spec(spec),

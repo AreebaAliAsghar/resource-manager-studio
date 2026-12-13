@@ -13,11 +13,16 @@ LDFLAGS := -V$(TARGET)
 
 BIN     := bin
 DRIVER  := $(BIN)/thermo_resmgr
+TEST    := $(BIN)/thermo_test
 
-all: $(DRIVER)
+all: $(DRIVER) $(TEST)
 
 $(DRIVER): src/thermo_resmgr.c src/thermo_devctl.h | $(BIN)
 	$(CC) $(CFLAGS) -o $@ src/thermo_resmgr.c $(LDFLAGS)
+
+# The verification client runs on QNX next to the driver and reports each check as JSON.
+$(TEST): test/thermo_test.c src/thermo_devctl.h | $(BIN)
+	$(CC) $(CFLAGS) -Isrc -o $@ test/thermo_test.c $(LDFLAGS)
 
 $(BIN):
 	mkdir -p $(BIN)

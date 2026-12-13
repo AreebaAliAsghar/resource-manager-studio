@@ -67,15 +67,21 @@ static volatile sig_atomic_t stop_requested = 0;
 
 static void log_msg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+/* Each log line is written with a single call, so lines never interleave
+ * with other output. */
 static void log_msg(const char *fmt, ...)
 {
+    char line[512];
+    int n = snprintf(line, sizeof line, "[thermo] ");
     va_list ap;
     va_start(ap, fmt);
-    fputs("[thermo] ", stdout);
-    vprintf(fmt, ap);
-    fputc('\n', stdout);
-    fflush(stdout);
+    vsnprintf(line + n, sizeof line - (size_t)n - 1, fmt, ap);
     va_end(ap);
+    size_t len = strlen(line);
+    line[len] = '\n';
+    line[len + 1] = '\0';
+    fputs(line, stdout);
+    fflush(stdout);
 }
 
 /* ------------------------------------------------------------------------
@@ -289,7 +295,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         }
         memcpy(&value, _IO_INPUT_PAYLOAD(msg), sizeof value);
         state.threshold = value;
-        log_state("SET_THRESHOLD");
+        log_msg("SET_THRESHOLD: threshold = %" PRId32 "", state.threshold);
         return reply_with(ctp, msg, NULL, 0);
     }
     case THERMO_DCMD_GET_THRESHOLD: {

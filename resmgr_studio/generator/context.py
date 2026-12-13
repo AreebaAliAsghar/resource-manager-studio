@@ -57,6 +57,26 @@ class FieldCtx:
         return self.type == "enum"
 
     @property
+    def log_format(self) -> str:
+        """printf format expression (inside a C string) that shows this field's value."""
+        return {
+            "int32": '%" PRId32 "',
+            "uint32": '%" PRIu32 "',
+            "bool": "%s",
+            "enum": "%s",
+            "string": '\\"%s\\"',
+        }[self.type]
+
+    @property
+    def log_arg(self) -> str:
+        member = f"state.{self.name}"
+        if self.type == "bool":
+            return f'{member} ? "true" : "false"'
+        if self.type == "enum":
+            return f"{self.enum_names}[{member}]"
+        return member
+
+    @property
     def is_string(self) -> bool:
         return self.type == "string"
 
@@ -89,6 +109,10 @@ class DeviceCtx:
     @property
     def has_set_or_action(self) -> bool:
         return any(c.kind in ("set", "action") for c in self.commands)
+
+    @property
+    def has_set(self) -> bool:
+        return any(c.kind == "set" for c in self.commands)
 
     @property
     def uses_inttypes(self) -> bool:

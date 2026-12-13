@@ -77,15 +77,21 @@ static volatile sig_atomic_t stop_requested = 0;
 
 static void log_msg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+/* Each log line is written with a single call, so lines never interleave
+ * with other output. */
 static void log_msg(const char *fmt, ...)
 {
+    char line[512];
+    int n = snprintf(line, sizeof line, "[{{ d.name }}] ");
     va_list ap;
     va_start(ap, fmt);
-    fputs("[{{ d.name }}] ", stdout);
-    vprintf(fmt, ap);
-    fputc('\n', stdout);
-    fflush(stdout);
+    vsnprintf(line + n, sizeof line - (size_t)n - 1, fmt, ap);
     va_end(ap);
+    size_t len = strlen(line);
+    line[len] = '\n';
+    line[len + 1] = '\0';
+    fputs(line, stdout);
+    fflush(stdout);
 }
 
 /* ------------------------------------------------------------------------
@@ -320,7 +326,7 @@ static int reply_with(resmgr_context_t *ctp, io_devctl_t *msg, const void *data,
     }
     return _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o) + size);
 }
-{% if d.has_set_or_action %}
+{% if d.has_set %}
 
 /* True if the client sent at least `size` bytes of payload and all of it
  * arrived in our receive buffer. */
@@ -407,7 +413,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         }
         memcpy(state.{{ f.name }}, value.value, (size_t)(nul - value.value) + 1);
 {% endif %}
-        log_state("{{ c.name }}");
+        log_msg("{{ c.name }}: {{ f.name }} = {{ f.log_format }}", {{ f.log_arg }});
         return reply_with(ctp, msg, NULL, 0);
     }
 {% else %}
@@ -419,7 +425,7 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
 {% else %}
         state.{{ f.name }} = {{ c.action_value_c }};
 {% endif %}
-        log_state("{{ c.name }}");
+        log_msg("{{ c.name }}: {{ f.name }} = {{ f.log_format }}", {{ f.log_arg }});
         return reply_with(ctp, msg, NULL, 0);
     }
 {% endif %}

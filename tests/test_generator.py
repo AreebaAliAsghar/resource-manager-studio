@@ -74,6 +74,7 @@ def test_project_layout() -> None:
         "spec.yaml",
         "src/thermo_devctl.h",
         "src/thermo_resmgr.c",
+        "test/thermo_test.c",
     ]
 
 
@@ -191,12 +192,19 @@ VARIANTS = _variants()
 
 
 def _compile(source_dir: Path, name: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [GCC or "gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
-         f"-I{STUBS}", f"-I{source_dir / 'src'}", str(source_dir / "src" / f"{name}_resmgr.c")],
-        capture_output=True,
-        text=True,
-    )
+    """Compile the driver and the test client; return the first failure, if any."""
+    result = None
+    for source in (source_dir / "src" / f"{name}_resmgr.c", source_dir / "test" / f"{name}_test.c"):
+        result = subprocess.run(
+            [GCC or "gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-c", "-o", os.devnull,
+             f"-I{STUBS}", f"-I{source_dir / 'src'}", str(source)],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            return result
+    assert result is not None
+    return result
 
 
 @pytest.mark.skipif(GCC is None, reason="gcc not installed")
