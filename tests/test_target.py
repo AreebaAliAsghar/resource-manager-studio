@@ -23,6 +23,7 @@ from typer.testing import CliRunner
 from resmgr_studio.cli import app
 from resmgr_studio.target import (
     CommandResult,
+    DriverError,
     SshTransport,
     TargetAuthError,
     TargetConfig,
@@ -31,6 +32,7 @@ from resmgr_studio.target import (
     TargetRunner,
     TargetTimeout,
     TargetUnreachable,
+    describe_exit,
     load_target_config,
 )
 from resmgr_studio.target import transport as transport_module
@@ -71,8 +73,10 @@ class LocalTransport:
 
 DRIVERS = {
     # Registers its "path", removes it on SIGTERM, like a real resource manager.
+    # The background watcher plays the kernel's part when it is killed outright.
     "normal": """
         trap 'rm -f "$P"; exit 0' TERM
+        ( while kill -0 $$ 2>/dev/null; do sleep 0.05; done; rm -f "$P" ) &
         echo "[thermo] ready on $P"
         touch "$P"
         while :; do sleep 0.05; done
@@ -88,6 +92,13 @@ DRIVERS = {
     "crash": """
         echo "[thermo] resmgr_attach failed: Permission denied" >&2
         exit 1
+    """,
+    # Registers, then dies of a memory fault a moment later.
+    "segv": """
+        ( while kill -0 $$ 2>/dev/null; do sleep 0.05; done; rm -f "$P" ) &
+        touch "$P"
+        sleep 0.3
+        kill -SEGV $$
     """,
     # Runs, but never registers its path.
     "silent": """
@@ -107,6 +118,11 @@ TEST_CLIENTS = {
         echo '{"check":"read_initial","status":"fail","expected":"22","actual":"0","detail":"","ms":0.1}'
         echo '{"summary":{"passed":1,"failed":1,"skipped":0}}'
         exit 1
+    """,
+    # Gets stuck waiting for the driver after the first check.
+    "hang": """
+        echo '{"check":"path_exists","status":"pass","expected":"x","actual":"x","detail":"","ms":0.1}'
+        exec sleep 30
     """,
 }
 
@@ -231,12 +247,70 @@ def test_a_path_owned_by_someone_else_is_reported(rig: Rig) -> None:
     assert "slay" in exc.value.hint
 
 
-def test_a_crashing_driver_reports_its_log(rig: Rig) -> None:
+def test_a_driver_that_exits_at_startup_is_a_driver_error(rig: Rig) -> None:
     rig.build(driver="crash")
     rig.runner.deploy(rig.project, NAME)
-    with pytest.raises(TargetError) as exc:
-        rig.runner.start(NAME, str(rig.device), timeout_s=1.5)
-    assert "resmgr_attach failed" in exc.value.message
+    began = time.monotonic()
+    with pytest.raises(DriverError) as exc:
+        rig.runner.start(NAME, str(rig.device), timeout_s=3)
+    assert time.monotonic() - began < 2.5  # noticed at once, not after the start timeout
+    assert "exited with status 1 before registering" in exc.value.message
+    assert "resmgr_attach failed" in exc.value.log
+
+
+def test_a_crash_after_start_is_reported_with_its_signal(rig: Rig) -> None:
+    rig.build(driver="segv")
+    rig.runner.deploy(rig.project, NAME)
+    rig.runner.start(NAME, str(rig.device))
+    time.sleep(1.0)
+    stopped = rig.runner.stop(NAME, str(rig.device))
+    assert not stopped.was_running
+    assert stopped.crashed
+    assert stopped.exit_status == 139
+    assert stopped.exit_description == "crashed with SIGSEGV (memory fault)"
+
+
+def test_a_hung_test_is_stopped_by_the_watchdog(rig: Rig) -> None:
+    rig.build(client="hang")
+    rig.runner.deploy(rig.project, NAME)
+    started = rig.runner.start(NAME, str(rig.device))
+    began = time.monotonic()
+    run = rig.runner.test(NAME, timeout_s=1)
+    assert time.monotonic() - began < 5
+    assert run.timed_out
+    assert run.last_check == "path_exists"
+    assert not run.report.complete
+    time.sleep(0.3)
+    assert not _alive(started.pid)  # the watchdog also kills the stuck driver
+    assert not rig.runner.stop(NAME, str(rig.device)).was_running
+
+
+def test_a_healthy_test_returns_promptly(rig: Rig) -> None:
+    """Regression: the watchdog once held the session open for its whole time limit."""
+    rig.build()
+    rig.runner.deploy(rig.project, NAME)
+    rig.runner.start(NAME, str(rig.device))
+    began = time.monotonic()
+    run = rig.runner.test(NAME, timeout_s=20)
+    assert time.monotonic() - began < 3
+    assert run.report.ok and not run.timed_out
+    rig.runner.stop(NAME, str(rig.device))
+
+
+@pytest.mark.parametrize(
+    ("status", "words"),
+    [
+        (1, "exited with status 1"),
+        (0, "exited with status 0"),
+        (139, "crashed with SIGSEGV (memory fault)"),
+        (134, "crashed with SIGABRT (abort() was called)"),
+        (138, "crashed with SIGBUS (bus error)"),  # QNX numbering, not Linux
+        (137, "was stopped by SIGKILL (killed)"),
+        (200, "crashed with signal 72"),
+    ],
+)
+def test_exit_statuses_in_words(status: int, words: str) -> None:
+    assert describe_exit(status) == words
 
 
 def test_a_driver_that_never_registers_times_out_and_is_stopped(rig: Rig) -> None:

@@ -244,6 +244,7 @@ identity_file: ~/.ssh/qnx_vm
 remote_dir: /tmp/resmgr-studio
 connect_timeout_s: 5
 command_timeout_s: 30
+test_timeout_s: 20     # a driver that stops answering fails the run after this long
 ```
 
 ### 5.2 Operations
@@ -252,9 +253,9 @@ command_timeout_s: 30
 |---|---|
 | `check` | Connects, runs `uname -a`, confirms the target is QNX 8.0 on x86_64, and reports the round-trip time |
 | `deploy` | Creates `remote_dir` and copies the driver and test binaries across with `chmod +x` |
-| `start` | Starts the driver in the background, saves its PID, and waits until the path exists (polling, 5 s timeout) |
-| `test` | Runs the test client and streams its JSON lines back |
-| `stop` | Sends `SIGTERM` to the driver, waits, and confirms the path has gone. Falls back to `SIGKILL` after 3 s |
+| `start` | Starts the driver in the background under a small shell supervisor that records how it exits. Saves its PID and waits until the path exists (polling, 5 s timeout). A driver that exits first is reported at once, with its exit status or signal |
+| `test` | Runs the test client and streams its JSON lines back. A watchdog stops the run after `test_timeout_s`. It kills the client and then the driver, because on QNX a client waiting for a reply cannot die until the server answers. The report names the last check that completed |
+| `stop` | Sends `SIGTERM` to the driver, waits, and confirms the path has gone. Falls back to `SIGKILL` after 3 s. If the driver had already exited, it reports how (for example, *crashed with SIGSEGV*) |
 | `logs` | Returns the driver's stdout and stderr from this run |
 
 The runner **always stops the driver**, even when an earlier stage fails, so later runs start clean. If a driver from an earlier run is still registered on the same path, it is stopped first.
@@ -402,7 +403,8 @@ qnx-hackathon/
 | Area | Requirement |
 |---|---|
 | Speed | Full pipeline in under 60 s with QEMU running. Code generation alone in under 1 s. |
-| Reliability | Ten consecutive runs on each example with no failures and no leftover processes |
+| Reliability | Ten consecutive runs on each example with no failures and no leftover processes. Checked by `scripts/reliability_check.py`, which also runs the fault drills |
+| Driver faults | A driver that crashes, hangs or never registers is a **failure (exit 1)**, not a connection error. The message says what happened, such as *exited with status 1 before registering*, *crashed with SIGSEGV*, or *stopped answering after 'write_valid_1'* |
 | Works offline | Everything except the AI assistant works with no network connection |
 | Clarity | Every user-facing error names the problem and the next step to take |
 | Testing | Host-side pytest suite (spec, generator, CLI, pipeline with a mocked target), run with `pytest` |

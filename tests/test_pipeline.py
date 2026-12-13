@@ -51,7 +51,13 @@ case "$base" in
     cat > "$out" <<EOF
 #!/bin/sh
 P="\$FAKE_DEV_ROOT/dev/$name"
+if [ "\$FAKE_DRIVER_MODE" = crash ]; then
+    echo "[$name] cannot read calibration file: No such file or directory" >&2
+    exit 1
+fi
 trap 'rm -f "\$P"; exit 0' TERM
+# Plays the kernel's part: the path disappears when the driver dies, even by SIGKILL.
+( while kill -0 \$\$ 2>/dev/null; do sleep 0.05; done; rm -f "\$P" ) &
 echo "[$name] ready on /dev/$name"
 touch "\$P"
 while :; do sleep 0.05; done
@@ -63,6 +69,9 @@ EOF
 P="\$FAKE_DEV_ROOT/dev/$name"
 if [ -e "\$P" ]; then s=pass; else s=fail; fi
 echo "{\"check\":\"path_exists\",\"status\":\"\$s\",\"expected\":\"character device\",\"actual\":\"\$s\",\"detail\":\"\",\"ms\":0.1}"
+if [ "\$FAKE_TEST_MODE" = hang ]; then
+    exec sleep 30
+fi
 if [ "\$FAKE_TEST_MODE" = fail ]; then
     echo '{"check":"read_initial","status":"fail","expected":"22","actual":"0","detail":"","ms":0.1}'
     echo '{"summary":{"passed":1,"failed":1,"skipped":0}}'
@@ -113,12 +122,13 @@ def qnx(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("FAKE_DEV_ROOT", str(dev_root))
     monkeypatch.delenv("FAKE_QCC_MODE", raising=False)
     monkeypatch.delenv("FAKE_TEST_MODE", raising=False)
+    monkeypatch.delenv("FAKE_DRIVER_MODE", raising=False)
     remote = tmp_path / "target"
     remote.mkdir()
 
     class Q:
         out = tmp_path / "build"
-        config = TargetConfig(remote_dir=str(remote))
+        config = TargetConfig(remote_dir=str(remote), test_timeout_s=2)
         transports: list[FakeQnxTransport] = []
 
         @classmethod
@@ -296,6 +306,39 @@ def test_failing_checks_exit_1_and_still_stop_the_driver(qnx, monkeypatch) -> No
     assert not (qnx.devices / "thermo").exists()
 
 
+def test_a_driver_that_dies_at_startup_is_a_failure_not_an_error(qnx, monkeypatch) -> None:
+    monkeypatch.setenv("FAKE_DRIVER_MODE", "crash")
+    result = qnx.pipeline("thermo").run()
+    assert result.exit_code == ExitCode.TESTS_FAILED
+    assert result.result == "fail"
+    assert result.failed_stage == "start"
+    assert "exited with status 1 before registering /dev/thermo" in result.error
+    assert "cannot read calibration file" in result.driver_log
+    assert _statuses(result)["test"] == "skipped"
+
+
+def test_a_hung_driver_fails_quickly_with_a_clear_message(qnx, monkeypatch) -> None:
+    monkeypatch.setenv("FAKE_TEST_MODE", "hang")
+    began = time.monotonic()
+    result = qnx.pipeline("thermo").run()
+    assert time.monotonic() - began < 10
+    assert result.exit_code == ExitCode.TESTS_FAILED
+    assert result.failed_stage == "test"
+    assert "stopped answering after 'path_exists'" in result.error
+    assert "stuck" in result.hint
+    assert result.driver_exit is None  # killed by the watchdog, not a crash
+    assert "watchdog" in result.stage("stop").message
+    assert not (qnx.devices / "thermo").exists()
+
+
+def test_cli_explains_a_hung_driver(cli_qnx, monkeypatch) -> None:
+    monkeypatch.setenv("FAKE_TEST_MODE", "hang")
+    result = cli.invoke(app, ["run", str(EXAMPLES / "thermo.yaml"), "-o", str(cli_qnx.out)])
+    assert result.exit_code == 1
+    assert "FAIL thermo" in result.output
+    assert "stopped answering" in result.output
+
+
 def test_unreachable_target_exits_4(qnx, monkeypatch) -> None:
     def unreachable(*_a, **_k):
         raise TargetUnreachable("Cannot reach the target at 127.0.0.1:2222.", "Start the VM.")
@@ -412,7 +455,7 @@ def cli_qnx(qnx, monkeypatch, tmp_path: Path):
     """Route the CLI's ssh transport to the fake target."""
     monkeypatch.setattr(pipeline_module, "SshTransport", qnx.factory)
     cfg = tmp_path / "target.yaml"
-    cfg.write_text(f"remote_dir: {qnx.config.remote_dir}\n", encoding="utf-8")
+    cfg.write_text(f"remote_dir: {qnx.config.remote_dir}\ntest_timeout_s: 2\n", encoding="utf-8")
     monkeypatch.setenv("RESMGR_TARGET", str(cfg))
     return qnx
 

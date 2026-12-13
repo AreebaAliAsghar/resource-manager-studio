@@ -34,6 +34,7 @@ from resmgr_studio.exit_codes import ExitCode
 from resmgr_studio.generator import generate, write_project
 from resmgr_studio.spec import DeviceSpec, SpecError, load_spec
 from resmgr_studio.target import (
+    DriverError,
     SshTransport,
     TargetConfig,
     TargetConfigError,
@@ -137,6 +138,7 @@ class PipelineResult:
     spec_issues: list[dict[str, str]] = field(default_factory=list)
     build_log: list[str] = field(default_factory=list)
     driver_log: str = ""
+    driver_exit: str | None = None  # e.g. "crashed with SIGSEGV (memory fault)" if the driver died early
     target: dict[str, Any] | None = None
     started_at: str = ""
     duration_ms: float = 0.0
@@ -170,6 +172,7 @@ class PipelineResult:
             "spec_issues": self.spec_issues,
             "build_log": self.build_log,
             "driver_log": self.driver_log,
+            "driver_exit": self.driver_exit,
             "project_dir": self.project_dir,
         }
 
@@ -284,6 +287,7 @@ class Pipeline:
         self.result = PipelineResult(run_id=self.run_id, command=command, spec_path=str(spec_path))
         self._runner: TargetRunner | None = None
         self._driver_may_run = False
+        self._watchdog_stopped_driver = False
 
     # -- events ---------------------------------------------------------------
 
@@ -363,12 +367,17 @@ class Pipeline:
         if "stop" in self.plan:
             self._skip("stop")
 
-        # Decide the outcome: an error stops the run; failed checks mean the driver is wrong.
+        # Decide the outcome. A fault in the driver (failed checks, a crash, a hang)
+        # is a "fail" with exit code 1; anything that stopped the run is an "error".
         if failure is not None:
-            res.result, res.exit_code = "error", failure.exit_code
+            res.exit_code = failure.exit_code
+            res.result = "fail" if failure.exit_code == ExitCode.TESTS_FAILED else "error"
             res.error, res.hint = failure.message, failure.hint or None
         elif res.report is not None and not res.report.ok:
             res.result, res.exit_code = "fail", ExitCode.TESTS_FAILED
+        elif res.driver_exit is not None:
+            res.result, res.exit_code = "fail", ExitCode.TESTS_FAILED
+            res.error = f"The driver {res.driver_exit} before it was stopped."
         else:
             res.result, res.exit_code = "pass", ExitCode.OK
 
@@ -386,6 +395,14 @@ class Pipeline:
         t = time.monotonic()
         try:
             message = impl()
+        except DriverError as err:
+            if err.log:
+                self.result.driver_log = err.log
+            failure = StageFailed(err.message, ExitCode.TESTS_FAILED, err.hint)
+            self._close(record, "failed", t, err.message)
+            self.emit(name, "failed", message=err.message, hint=err.hint or None, duration_ms=record.duration_ms)
+            self.result.failed_stage = self.result.failed_stage or name
+            return failure
         except StageFailed as err:
             self._close(record, "failed", t, err.message)
             self.emit(name, "failed", message=err.message, hint=err.hint or None, duration_ms=record.duration_ms)
@@ -463,8 +480,10 @@ class Pipeline:
         for line in lines:
             self.emit("build", "log", line=line)
         if proc.returncode != 0:
-            raise StageFailed("The build failed: qcc reported errors.", ExitCode.BUILD_FAILED,
-                              f"The compiler output is above. The generated code is in {self.project_dir}.")
+            first = next((line.strip() for line in lines if "error" in line.lower()), "")
+            detail = f": {first}" if first else ""
+            raise StageFailed(f"The build failed{detail}", ExitCode.BUILD_FAILED,
+                              f"The full compiler output is above. The generated code is in {self.project_dir}.")
         compiled = sum(1 for line in lines if line.startswith("qcc "))
         return "up to date" if compiled == 0 else f"compiled {compiled} program{'s' if compiled != 1 else ''} with qcc"
 
@@ -501,6 +520,16 @@ class Pipeline:
         self.result.report = run.report
         r = run.report
         total = len(r.checks)
+        if run.timed_out:
+            self._watchdog_stopped_driver = True
+            after = f" after '{run.last_check}'" if run.last_check else " before the first check"
+            raise StageFailed(
+                f"The driver stopped answering{after}: the test client got no reply for {run.timeout_s:g} s "
+                "and was stopped.",
+                ExitCode.TESTS_FAILED,
+                "A handler is probably stuck (an endless loop, or a wait that never ends). "
+                "The driver log below shows the last thing it did.",
+            )
         if not r.complete:
             return f"the test client stopped early after {total} checks (exit {run.exit_code})"
         if r.ok:
@@ -524,11 +553,16 @@ class Pipeline:
         finally:
             self.result.driver_log = self._runner.logs(self.spec.name)
         if stopped.forced:
-            message = "stopped (forced with SIGKILL after 3 s)"
+            message = "stopped (forced with SIGKILL: it ignored SIGTERM for 3 s)"
         elif stopped.was_running:
             message = f"stopped; {self.spec.path} removed"
+        elif self._watchdog_stopped_driver:
+            message = "the hung driver had already been killed by the test watchdog"
+        elif stopped.exit_description:
+            self.result.driver_exit = stopped.exit_description
+            message = f"the driver was no longer running: it {stopped.exit_description}"
         else:
-            message = "the driver had already exited"
+            message = "the driver was no longer running"
         self._close(record, "passed", t, message)
         self.emit("stop", "passed", message=message, duration_ms=record.duration_ms)
 

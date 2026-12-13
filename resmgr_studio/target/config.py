@@ -35,6 +35,7 @@ class TargetConfig(BaseModel):
     remote_dir: str = "/tmp/resmgr-studio"
     connect_timeout_s: int = Field(5, ge=1, le=120)
     command_timeout_s: int = Field(30, ge=1, le=600)
+    test_timeout_s: int = Field(20, ge=1, le=600)
 
     # Where these settings came from: a file, or the built-in defaults (None).
     _source: Path | None = None
@@ -75,6 +76,7 @@ identity_file: {identity_file}
 remote_dir: {remote_dir}          # where binaries are copied on the target
 connect_timeout_s: {connect_timeout_s}
 command_timeout_s: {command_timeout_s}
+test_timeout_s: {test_timeout_s}           # a driver that stops answering fails the run after this long
 """
 
 

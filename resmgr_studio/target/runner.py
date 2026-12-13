@@ -2,8 +2,8 @@
 
 Each operation is one short POSIX shell script sent over the transport, so a
 whole run costs only a handful of ssh round trips. The scripts use nothing but
-standard sh, `kill` and `sleep`, which QNX 8.0 provides; that also lets the test
-suite run them on the host against stand-in binaries.
+standard sh, `kill` and `sleep`, which QNX 8.0 provides; that also lets the test suite run them on the host against stand-in
+binaries.
 
 On the target, every device gets its own folder:
 
@@ -11,7 +11,12 @@ On the target, every device gets its own folder:
         <name>_resmgr   the driver
         <name>_test     the verification client
         driver.pid      PID of the running driver
+        driver.exit     "<pid> <status>" once the driver has exited
         driver.log      everything the driver printed
+
+The driver runs under a tiny shell supervisor that waits for it and records how
+it ended, so a crash during a test is reported as, say, "crashed with SIGSEGV"
+rather than just as a string of failed checks.
 """
 
 from __future__ import annotations
@@ -36,6 +41,38 @@ _EXIT_PATH_BUSY = 91
 _EXIT_DIED = 92
 _EXIT_NO_PATH = 93
 _EXIT_PATH_REMAINS = 94
+_EXIT_TEST_TIMEOUT = 95  # the watchdog stopped a test that ran past test_timeout_s
+
+# Signal numbers on QNX (they differ from Linux above 6).
+QNX_SIGNALS = {
+    1: ("SIGHUP", "hang-up"), 2: ("SIGINT", "interrupted"), 3: ("SIGQUIT", "quit"),
+    4: ("SIGILL", "illegal instruction"), 5: ("SIGTRAP", "trap"), 6: ("SIGABRT", "abort() was called"),
+    7: ("SIGEMT", "emulator trap"), 8: ("SIGFPE", "arithmetic error"), 9: ("SIGKILL", "killed"),
+    10: ("SIGBUS", "bus error"), 11: ("SIGSEGV", "memory fault"), 12: ("SIGSYS", "bad system call"),
+    13: ("SIGPIPE", "broken pipe"), 14: ("SIGALRM", "alarm"), 15: ("SIGTERM", "terminated"),
+}
+
+
+def describe_exit(status: int) -> str:
+    """Turn a shell exit status into words: 139 → 'crashed with SIGSEGV (memory fault)'."""
+    if status > 128:
+        signo = status - 128
+        name, meaning = QNX_SIGNALS.get(signo, (f"signal {signo}", ""))
+        verb = "was stopped by" if signo in (1, 2, 9, 15) else "crashed with"
+        return f"{verb} {name}" + (f" ({meaning})" if meaning else "")
+    return f"exited with status {status}"
+
+
+class DriverError(TargetError):
+    """The target worked, but the driver itself misbehaved (crashed, hung, never registered).
+
+    This is a fault in the driver, so the pipeline reports it like failed checks
+    rather than as a connection problem.
+    """
+
+    def __init__(self, message: str, hint: str = "", log: str = "") -> None:
+        super().__init__(message, hint)
+        self.log = log
 
 
 @dataclass(frozen=True)
@@ -61,12 +98,28 @@ class StartResult:
 class StopResult:
     was_running: bool
     forced: bool
+    exit_status: int | None = None  # how the driver ended, if it had already exited
+
+    @property
+    def crashed(self) -> bool:
+        """The driver was gone before we stopped it."""
+        return not self.was_running and self.exit_status is not None
+
+    @property
+    def exit_description(self) -> str | None:
+        return describe_exit(self.exit_status) if self.exit_status is not None else None
 
 
 @dataclass
 class TestRun:
     report: TestReport
     exit_code: int
+    timed_out: bool = False
+    timeout_s: float = 0.0
+
+    @property
+    def last_check(self) -> str | None:
+        return self.report.checks[-1].check if self.report.checks else None
 
 
 @dataclass
@@ -82,7 +135,7 @@ class DeviceRun:
 
     @property
     def ok(self) -> bool:
-        return self.error is None and self.test is not None and self.test.report.ok
+        return self.error is None and self.test is not None and self.test.report.ok and not self.test.timed_out
 
 
 def _q(value: str) -> str:
@@ -92,6 +145,16 @@ def _q(value: str) -> str:
 def _ticks(seconds: float) -> int:
     """Remote loops poll every 0.1 s."""
     return max(1, int(round(seconds * 10)))
+
+
+def _exit_status_from(text: str, pid: str | int | None = None) -> int | None:
+    """Parse '<pid> <status>' as written by the supervisor; ignore a stale record from another PID."""
+    parts = text.split()
+    if len(parts) < 2 or not parts[1].lstrip("-").isdigit():
+        return None
+    if pid is not None and parts[0] != str(pid):
+        return None
+    return int(parts[1])
 
 
 class TargetRunner:
@@ -155,7 +218,7 @@ class TargetRunner:
         A driver left over from an earlier run is stopped first. If the path is
         still taken after that, something else owns it and we stop with an error.
         """
-        d, p = _q(self.device_dir(name)), _q(path)
+        d, p, n = _q(self.device_dir(name)), _q(path), _q(name)
         grace = _ticks(STOP_GRACE_S)
         script = f"""
 cd {d} 2>/dev/null || exit {_EXIT_NO_DIR}
@@ -171,22 +234,29 @@ if [ -f driver.pid ]; then
     rm -f driver.pid
 fi
 if [ -e {p} ] && command -v slay >/dev/null 2>&1; then
-    slay -f {_q(name)}_resmgr >/dev/null 2>&1 && leftover=1
+    slay -f {n}_resmgr >/dev/null 2>&1 && leftover=1
 fi
 i=0; while [ -e {p} ] && [ $i -lt {grace} ]; do sleep 0.1; i=$((i+1)); done
 [ -e {p} ] && exit {_EXIT_PATH_BUSY}
-nohup ./{_q(name)}_resmgr > driver.log 2>&1 < /dev/null &
-pid=$!
-echo "$pid" > driver.pid
+rm -f driver.exit
+nohup sh -c './{n}_resmgr & echo $! > driver.pid; wait $!; echo "$! $?" > driver.exit' \\
+    > driver.log 2>&1 < /dev/null &
+i=0; while [ ! -s driver.pid ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done
+pid=$(cat driver.pid 2>/dev/null)
+[ -n "$pid" ] || exit {_EXIT_DIED}
 i=0
 while [ $i -lt {_ticks(timeout_s)} ]; do
     if [ -e {p} ]; then echo "$pid $leftover"; exit 0; fi
-    kill -0 "$pid" 2>/dev/null || exit {_EXIT_DIED}
+    if ! kill -0 "$pid" 2>/dev/null; then
+        j=0; while [ ! -s driver.exit ] && [ $j -lt 10 ]; do sleep 0.1; j=$((j+1)); done
+        cat driver.exit 2>/dev/null
+        exit {_EXIT_DIED}
+    fi
     sleep 0.1; i=$((i+1))
 done
 exit {_EXIT_NO_PATH}
 """
-        result = self.transport.run(script, timeout=timeout_s + 2 * STOP_GRACE_S + 10)
+        result = self.transport.run(script, timeout=timeout_s + 2 * STOP_GRACE_S + 15)
         if result.ok:
             pid, leftover = result.stdout.split()[:2]
             return StartResult(pid=int(pid), stopped_leftover=leftover == "1")
@@ -198,18 +268,28 @@ exit {_EXIT_NO_PATH}
                               f"Stop that process (for example: slay {name}_resmgr) and try again.")
         log = self._tail_log(name)
         if result.returncode == _EXIT_DIED:
-            raise TargetError(f"The driver exited before creating {path}." + _log_suffix(log),
-                              "The driver log above usually says why.")
+            status = _exit_status_from(result.stdout)
+            how = describe_exit(status) if status is not None else "exited"
+            raise DriverError(f"The driver {how} before registering {path}.",
+                              "Its log usually says why.", log)
         if result.returncode == _EXIT_NO_PATH:
             self.stop(name, path)
-            raise TargetError(f"The driver did not create {path} within {timeout_s:g} s." + _log_suffix(log))
+            raise DriverError(f"The driver did not create {path} within {timeout_s:g} s.",
+                              "Check that it calls resmgr_attach() for this path. Its log may say more.", log)
         raise TargetError(f"Starting the driver failed (exit {result.returncode}): {result.stderr.strip()}")
 
     # -- test -----------------------------------------------------------------
 
-    def test(self, name: str, on_check: Callable[[CheckResult], None] | None = None) -> TestRun:
-        """Run the verification client, reporting each check as soon as it arrives."""
-        d = _q(self.device_dir(name))
+    def test(self, name: str, on_check: Callable[[CheckResult], None] | None = None,
+             timeout_s: float | None = None) -> TestRun:
+        """Run the verification client, reporting each check as soon as it arrives.
+
+        The client is limited to `timeout_s` on the target itself, so a driver
+        that stops answering cannot hang the run: the client is killed and the
+        run reports which check it was stuck after.
+        """
+        limit = float(timeout_s if timeout_s is not None else self.config.test_timeout_s)
+        d, n = _q(self.device_dir(name)), _q(name)
 
         def handle(line: str) -> None:
             if on_check is not None:
@@ -217,40 +297,92 @@ exit {_EXIT_NO_PATH}
                 if isinstance(parsed, CheckResult):
                     on_check(parsed)
 
-        result: CommandResult = self.transport.stream(f"cd {d} && ./{_q(name)}_test", handle)
+        # A watchdog enforces the limit. Killing only the client is not enough on
+        # QNX: a client waiting for a reply cannot die until the server replies,
+        # so a hung driver would keep it alive. The watchdog therefore kills the
+        # client first (the kill stays pending while it waits) and then the
+        # driver, which releases the client straight into its pending kill, so
+        # it cannot run further checks against a dead driver. Once it fires,
+        # the watchdog ignores the main script's TERM so it always finishes.
+        # All three of the watchdog's standard streams must be redirected, or it
+        # holds the ssh session open until its sleep ends (measured: every run
+        # took the full limit). When the test finishes first, the trap ends the
+        # sleep so nothing lingers on the target.
+        script = f"""
+cd {d} || exit {_EXIT_NO_DIR}
+rm -f test.timeout
+./{n}_test &
+tp=$!
+( trap 'kill "$sp" 2>/dev/null; exit 0' TERM
+  sleep {int(limit)} & sp=$!
+  wait "$sp"
+  if kill -0 "$tp" 2>/dev/null; then
+      trap '' TERM
+      echo hung > test.timeout
+      kill -KILL "$tp" 2>/dev/null
+      dp=$(cat driver.pid 2>/dev/null)
+      [ -n "$dp" ] && kill -KILL "$dp" 2>/dev/null
+  fi ) < /dev/null > /dev/null 2>&1 &
+wp=$!
+wait "$tp"; st=$?
+kill "$wp" 2>/dev/null
+if [ -f test.timeout ]; then
+    wait "$wp" 2>/dev/null   # let the watchdog finish killing the driver
+    rm -f test.timeout
+    exit {_EXIT_TEST_TIMEOUT}
+fi
+exit $st
+"""
+        result: CommandResult = self.transport.stream(script, handle, timeout=limit + 15)
+        if result.returncode == _EXIT_NO_DIR:
+            raise TargetError(f"{self.device_dir(name)} does not exist on the target.", "Deploy the driver first.")
         report = parse_output(result.stdout.splitlines())
         if result.stderr.strip():
             report.stray_lines.extend(result.stderr.strip().splitlines())
-        return TestRun(report=report, exit_code=result.returncode)
+        timed_out = result.returncode == _EXIT_TEST_TIMEOUT
+        return TestRun(report=report, exit_code=result.returncode, timed_out=timed_out, timeout_s=limit)
 
     # -- stop -----------------------------------------------------------------
 
     def stop(self, name: str, path: str, grace_s: float = STOP_GRACE_S) -> StopResult:
-        """Stop the driver: SIGTERM, then SIGKILL after the grace period. Confirms the path is gone."""
+        """Stop the driver: SIGTERM, then SIGKILL after the grace period. Confirms the path is gone.
+
+        If the driver had already exited, the result says how (exit status or signal).
+        """
         d, p = _q(self.device_dir(name)), _q(path)
         script = f"""
-cd {d} 2>/dev/null || {{ echo "0 0"; exit 0; }}
-[ -f driver.pid ] || {{ echo "0 0"; exit 0; }}
+cd {d} 2>/dev/null || {{ echo "0 0 -"; exit 0; }}
+[ -f driver.pid ] || {{ echo "0 0 -"; exit 0; }}
 pid=$(cat driver.pid)
-if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then rm -f driver.pid; echo "0 0"; exit 0; fi
+if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+    st=-
+    j=0; while [ ! -s driver.exit ] && [ $j -lt 10 ]; do sleep 0.1; j=$((j+1)); done
+    if [ -s driver.exit ]; then set -- $(cat driver.exit); [ "$1" = "$pid" ] && st=$2; fi
+    rm -f driver.pid
+    i=0; while [ -e {p} ] && [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done
+    echo "0 0 $st"
+    [ -e {p} ] && exit {_EXIT_PATH_REMAINS}
+    exit 0
+fi
 kill -TERM "$pid" 2>/dev/null
 i=0; while kill -0 "$pid" 2>/dev/null && [ $i -lt {_ticks(grace_s)} ]; do sleep 0.1; i=$((i+1)); done
 forced=0
 if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null; forced=1; fi
 rm -f driver.pid
 i=0; while [ -e {p} ] && [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done
-echo "1 $forced"
+echo "1 $forced -"
 [ -e {p} ] && exit {_EXIT_PATH_REMAINS}
 exit 0
 """
-        result = self.transport.run(script, timeout=grace_s + 10)
+        result = self.transport.run(script, timeout=grace_s + 15)
         if result.returncode == _EXIT_PATH_REMAINS:
             raise TargetError(f"The driver was stopped but {path} is still registered.",
                               f"Another process may own it; check with: ls -l {path}")
         if not result.ok:
             raise TargetError(f"Stopping the driver failed (exit {result.returncode}): {result.stderr.strip()}")
-        running, forced = result.stdout.split()[:2]
-        return StopResult(was_running=running == "1", forced=forced == "1")
+        running, forced, status = (result.stdout.split() + ["-", "-", "-"])[:3]
+        return StopResult(was_running=running == "1", forced=forced == "1",
+                          exit_status=int(status) if status.lstrip("-").isdigit() else None)
 
     # -- logs -----------------------------------------------------------------
 
@@ -307,8 +439,3 @@ exit 0
                 done("stop", t)
                 run.logs = self.logs(name)
         return run
-
-
-def _log_suffix(log: str) -> str:
-    log = log.strip()
-    return f"\nDriver log:\n{log}" if log else ""

@@ -266,10 +266,18 @@ def _print_outcome(out: Console, result, verbose: bool) -> None:  # result: Pipe
         else:
             out.print(f"[bold green]DONE[/bold green] [bold]{name}[/bold] in {took}", highlight=False)
     elif result.result == "fail":
-        failed = r.failed_count + r.skipped_count if r else 0
-        total = len(r.checks) if r else 0
-        out.print(f"[bold red]FAIL[/bold red] [bold]{name}[/bold]: {failed} of {total} checks did not pass{where} "
-                  f"({took})", highlight=False)
+        if r is not None and r.checks:
+            failed = r.failed_count + r.skipped_count
+            out.print(f"[bold red]FAIL[/bold red] [bold]{name}[/bold]: {failed} of {len(r.checks)} checks did not "
+                      f"pass{where} ({took})", highlight=False)
+        else:
+            out.print(f"[bold red]FAIL[/bold red] [bold]{name}[/bold]: the driver did not run correctly{where} "
+                      f"({took})", highlight=False)
+        if result.error:
+            out.print(f"  {_escape(result.error)}", highlight=False, soft_wrap=True)
+        if result.driver_exit and (not result.error or result.driver_exit not in result.error):
+            out.print(f"  [red]The driver {_escape(result.driver_exit)} during the run.[/red]",
+                      highlight=False, soft_wrap=True)
     else:
         out.print(f"[bold red]ERROR[/bold red] [bold]{name}[/bold]: stopped at [bold]{result.failed_stage}[/bold] "
                   f"({took})", highlight=False)
