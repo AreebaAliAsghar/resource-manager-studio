@@ -56,9 +56,11 @@ if [ "\$FAKE_DRIVER_MODE" = crash ]; then
     exit 1
 fi
 trap 'rm -f "\$P"; exit 0' TERM
+[ "\$FAKE_DRIVER_MODE" = stubborn ] && trap '' TERM
 # Plays the kernel's part: the path disappears when the driver dies, even by SIGKILL.
 ( while kill -0 \$\$ 2>/dev/null; do sleep 0.05; done; rm -f "\$P" ) &
 echo "[$name] ready on /dev/$name"
+[ \$# -gt 0 ] && echo "[$name] args:\$(printf ' <%s>' "\$@")"
 touch "\$P"
 while :; do sleep 0.05; done
 EOF

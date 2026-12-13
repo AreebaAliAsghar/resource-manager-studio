@@ -54,6 +54,71 @@ def generate(spec: DeviceSpec, spec_text: str | None = None) -> dict[str, str]:
     return dict(sorted(files.items()))
 
 
+def contract_files(spec: DeviceSpec) -> dict[str, str]:
+    """What a developer needs to implement the contract by hand (spec §6.1)."""
+    d = build_context(spec)
+    return {
+        f"{spec.name}_devctl.h": _env.get_template("devctl.h.j2").render(d=d),
+        "CONTRACT.md": render_contract_md(spec),
+    }
+
+
+def check_project(spec: DeviceSpec, spec_text: str | None = None) -> dict[str, str]:
+    """The project for checking a hand-written driver: everything except the generated driver."""
+    files = generate(spec, spec_text)
+    n = spec.name
+    del files[f"src/{n}_resmgr.c"], files["README.md"]
+    files["CONTRACT.md"] = render_contract_md(spec)
+    return dict(sorted(files.items()))
+
+
+def render_contract_md(spec: DeviceSpec) -> str:
+    from resmgr_studio.contract import promises
+    from resmgr_studio.spec.validate import value_range
+
+    d = build_context(spec)
+    checks = plan_checks(d)
+
+    allowed: dict[str, str] = {}
+    for f in spec.state:
+        if f.type in ("int32", "uint32"):
+            lo, hi = value_range(f)
+            allowed[f.name] = f"{lo} to {hi}" + (" (declared range)" if f.has_range else "")
+        elif f.type == "bool":
+            allowed[f.name] = "`true`, `false`"
+        elif f.type == "enum":
+            allowed[f.name] = ", ".join(f"`{v}`" for v in f.values or [])
+        else:
+            allowed[f.name] = f"printable text, up to {f.effective_max_length} characters"
+
+    behaviour: dict[str, str] = {}
+    for c in d.commands:
+        f = c.field
+        if c.kind == "get":
+            behaviour[c.name] = f"Returns `{f.name}`"
+        elif c.kind == "set":
+            behaviour[c.name] = (f"Sets `{f.name}`. Outside the allowed values: `EINVAL`, and nothing changes. "
+                                 "Needs a descriptor opened for writing (else `EBADF`).")
+        else:
+            behaviour[c.name] = (f"Sets `{f.name}` to `{c.action_value_text}`. "
+                                 "Needs a descriptor opened for writing (else `EBADF`).")
+
+    names = {"basics": "Basics", "read": "read()", "write": "write()", "devctl": "devctl()",
+             "range": "Ranges", "robustness": "Robustness"}
+    groups: list[tuple[str, list]] = []
+    for c in checks:
+        title = names.get(c.group, c.group)
+        if not groups or groups[-1][0] != title:
+            groups.append((title, []))
+        groups[-1][1].append(c)
+
+    robust = [p for p in promises(spec) if p.term.startswith("robustness.")]
+    return _env.get_template("CONTRACT.md.j2").render(
+        d=d, checks=checks, allowed=allowed, behaviour=behaviour, groups=groups, robust=robust,
+        sample_write=_sample_write(d),
+    )
+
+
 def _dump_spec(spec: DeviceSpec) -> str:
     data = spec.model_dump(mode="json", exclude_none=True)
     return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)

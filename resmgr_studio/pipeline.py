@@ -32,7 +32,17 @@ from typing import Any
 
 from resmgr_studio.contract import Promise, coverage, coverage_summary, line_for, term_lines, with_lines
 from resmgr_studio.exit_codes import ExitCode
-from resmgr_studio.generator import generate, write_project
+from resmgr_studio.generator import check_project, generate, write_project
+from resmgr_studio.handwritten import (
+    DriverSource,
+    build_driver,
+    certificate,
+    implementation_record,
+    junit_xml,
+    sha256_text,
+    test_client_record,
+    write_json,
+)
 from resmgr_studio.spec import DeviceSpec, SpecError, load_spec
 from resmgr_studio.target import (
     DriverError,
@@ -54,7 +64,9 @@ PLANS: dict[str, tuple[str, ...]] = {
     "deploy": ("validate", "generate", "build", "deploy"),
     "test": ("validate", "deploy", "start", "test", "stop", "report"),
     "run": STAGES,
+    "check": STAGES,  # the same stages, with a hand-written driver in place of the generated one
 }
+CHECK_SUFFIX = "-check"  # build/<name>-check/ keeps a checked driver apart from the generated one
 
 RUN_HISTORY = 20
 BUILD_TIMEOUT_S = 300
@@ -148,6 +160,11 @@ class PipelineResult:
     project_dir: str | None = None
     report_path: str | None = None
     coverage: list[Promise] = field(default_factory=list)
+    implementation: dict[str, Any] | None = None
+    contract: dict[str, Any] | None = None
+    test_client: dict[str, Any] | None = None
+    notes: list[str] = field(default_factory=list)
+    certificate_path: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -180,6 +197,11 @@ class PipelineResult:
             "project_dir": self.project_dir,
             "coverage": [p.to_dict() for p in self.coverage],
             "coverage_summary": coverage_summary(self.coverage) if self.coverage else None,
+            "implementation": self.implementation,
+            "contract": self.contract,
+            "test_client": self.test_client,
+            "notes": self.notes,
+            "certificate_path": self.certificate_path,
         }
 
 
@@ -276,9 +298,15 @@ class Pipeline:
         transport_factory: Callable[[TargetConfig], Transport] | None = None,
         listeners: list[Listener] | None = None,
         run_id: str | None = None,
+        driver: DriverSource | None = None,
+        junit_path: Path | None = None,
     ) -> None:
         if command not in PLANS:
             raise ValueError(f"unknown command {command!r}")
+        if (command == "check") != (driver is not None):
+            raise ValueError("a hand-written driver is given with the check command, and only with it")
+        self.driver = driver
+        self.junit_path = junit_path
         self.spec_path = spec_path
         self.command = command
         self.plan = PLANS[command]
@@ -309,7 +337,7 @@ class Pipeline:
     @property
     def project_dir(self) -> Path:
         assert self.spec is not None
-        return self.output_dir / self.spec.name
+        return self.output_dir / (self.spec.name + (CHECK_SUFFIX if self.driver is not None else ""))
 
     def _runner_for_target(self) -> TargetRunner:
         if self._runner is None:
@@ -484,6 +512,10 @@ class Pipeline:
 
     def _generate(self) -> str:
         assert self.spec is not None
+        if self.driver is not None:
+            files = check_project(self.spec, self._spec_text())
+            write_project(files, self.project_dir)
+            return f"contract header and test client in {self.project_dir}"
         files = generate(self.spec, self.spec_path.read_text(encoding="utf-8"))
         write_project(files, self.project_dir)
         return f"{len(files)} files in {self.project_dir}"
@@ -492,6 +524,8 @@ class Pipeline:
         problem = check_qnx_environment()
         if problem:
             raise StageFailed(problem, ExitCode.BUILD_FAILED, QNX_ENV_HINT)
+        if self.driver is not None:
+            return self._build_handwritten()
         try:
             proc = subprocess.run(["make"], cwd=self.project_dir, capture_output=True, text=True,
                                   timeout=BUILD_TIMEOUT_S, stdin=subprocess.DEVNULL)
@@ -509,6 +543,37 @@ class Pipeline:
         compiled = sum(1 for line in lines if line.startswith("qcc "))
         return "up to date" if compiled == 0 else f"compiled {compiled} program{'s' if compiled != 1 else ''} with qcc"
 
+    def _build_handwritten(self) -> str:
+        """Build the test client from the contract, then the developer's driver against the contract header."""
+        assert self.spec is not None and self.driver is not None
+        name = self.spec.name
+        try:
+            proc = subprocess.run(["make", f"bin/{name}_test"], cwd=self.project_dir, capture_output=True,
+                                  text=True, timeout=BUILD_TIMEOUT_S, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired as err:
+            raise StageFailed(f"The build took longer than {BUILD_TIMEOUT_S} s.", ExitCode.BUILD_FAILED) from err
+        lines = (proc.stdout + proc.stderr).splitlines()
+        for line in lines:
+            self.emit("build", "log", line=line)
+        if proc.returncode != 0:
+            self.result.build_log = lines
+            raise StageFailed("The test client did not build.", ExitCode.BUILD_FAILED,
+                              f"The compiler output is above. The test client is in {self.project_dir}/test.")
+
+        built = build_driver(self.driver, self.project_dir / "src", self.project_dir / "bin" / f"{name}_resmgr")
+        for line in built.lines:
+            self.emit("build", "log", line=line)
+        self.result.build_log = lines + built.lines
+        if not built.ok:
+            first = built.first_error
+            raise StageFailed(f"Your driver did not build{': ' + first if first else '.'}", ExitCode.BUILD_FAILED,
+                              f"It is compiled against {self.project_dir / 'src' / (name + '_devctl.h')}; "
+                              "the full compiler output is above.")
+        warnings = sum(1 for line in built.lines if "warning:" in line)
+        how = "its Makefile" if self.driver.is_makefile else "qcc"
+        note = f", {warnings} warning{'s' if warnings != 1 else ''}" if warnings else ""
+        return f"built your driver with {how}{note}, and the test client"
+
     def _deploy(self) -> str:
         assert self.spec is not None
         runner = self._runner_for_target()
@@ -525,7 +590,8 @@ class Pipeline:
         assert self.spec is not None
         runner = self._runner_for_target()
         self._driver_may_run = True
-        started = runner.start(self.spec.name, self.spec.path)
+        args = self.driver.arg_list if self.driver is not None else None
+        started = runner.start(self.spec.name, self.spec.path, args=args)
         note = ", replaced a driver left from an earlier run" if started.stopped_leftover else ""
         return f"{self.spec.path} is up (pid {started.pid}{note})"
 
@@ -581,6 +647,8 @@ class Pipeline:
             self.result.driver_log = self._runner.logs(self.spec.name)
         if stopped.forced:
             message = "stopped (forced with SIGKILL: it ignored SIGTERM for 3 s)"
+            self.result.notes.append("The driver did not exit on SIGTERM; it was stopped with SIGKILL. "
+                                     "This is not a contract failure, because the contract does not cover shutdown.")
         elif stopped.was_running:
             message = f"stopped; {self.spec.path} removed"
         elif self._watchdog_stopped_driver:
@@ -609,7 +677,20 @@ class Pipeline:
 
     def _write_report(self) -> Path:
         res = self.result
+        spec_text = self._spec_text()
+        res.contract = {"path": str(self.spec_path), "sha256": sha256_text(spec_text) if spec_text else None}
+        if self.spec is not None:
+            res.implementation = implementation_record(self.driver, self.project_dir, self.spec.name)
+            res.test_client = test_client_record(self.project_dir, self.spec.name)
+            if "test" in self.plan:
+                cert_path = self.project_dir / "certificate.json"
+                res.certificate_path = str(cert_path)
         data = res.to_dict()
+        if res.certificate_path:
+            write_json(Path(res.certificate_path), certificate(data))
+        if self.junit_path is not None:
+            self.junit_path.parent.mkdir(parents=True, exist_ok=True)
+            self.junit_path.write_text(junit_xml(data), encoding="utf-8")
         text = json.dumps(data, indent=2) + "\n"
         runs_dir = self.output_dir / "runs"
         runs_dir.mkdir(parents=True, exist_ok=True)

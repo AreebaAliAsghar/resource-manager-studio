@@ -1,3 +1,3 @@
-"""ResMgr Studio: generate, build and verify QNX resource managers from a device spec."""
+"""ResMgr Studio: contract testing for QNX resource managers, generated or hand-written."""
 
 __version__ = "0.1.0"

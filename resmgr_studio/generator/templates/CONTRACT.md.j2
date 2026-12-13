@@ -1,0 +1,76 @@
+{% set s = d.spec %}
+# Contract: {{ s.name }}
+
+{{ s.description }}
+
+This file lists every promise in `{{ s.name }}.yaml` that a driver for `{{ s.path }}` must keep. Write your
+driver against it, include `{{ s.name }}_devctl.h` for the command codes, payload types and ranges, and
+check it on QNX 8.0 with:
+
+```sh
+resmgr check {{ s.name }}.yaml --driver my_driver.c
+```
+
+`resmgr check` runs the same {{ checks | length }} checks that a generated driver must pass. Each check below names the
+contract term it verifies.
+
+## The device
+
+| Promise | Detail |
+|---|---|
+| Path | `{{ s.path }}`, a character device, registered within 5 s of starting |
+| Permissions | `{{ s.permissions }}`; it must open for reading and writing |
+| `read()` | Returns the state as `{{ s.read.format | replace("\n", "\\n") | replace("|", "\\|") }}`, then 0 bytes at the end of the text. Each open has its own offset. |
+{% if d.write_target %}
+| `write()` | Sets `{{ d.write_target.name }}` from text such as `{{ sample_write }}\n`. Invalid text fails with `EINVAL` and changes nothing. |
+{% else %}
+| `write()` | Not supported: every write fails with `EROFS` |
+{% endif %}
+
+## State
+
+| Field | Type | Initial value | Allowed values |
+|---|---|---|---|
+{% for f in s.state %}
+| `{{ f.name }}` | {{ f.type }} | `{{ f.initial | tojson if f.type == "string" else (f.initial | lower if f.type == "bool" else f.initial) }}` | {{ allowed[f.name] }} |
+{% endfor %}
+
+## Commands (`devctl()`)
+
+{% if d.commands %}
+| Command | Code | Payload | Behaviour |
+|---|---|---|---|
+{% for c in d.commands %}
+| `{{ c.name }}` | `{{ c.macro }}` | {% if c.kind == "action" %}none{% else %}`{{ c.field.payload_type }}`{% endif %} | {{ behaviour[c.name] }} |
+{% endfor %}
+
+A get or set needs the full payload: one byte less fails with `EINVAL`. A command that is not listed here
+fails with `ENOTTY`.
+{% else %}
+This device has no `devctl()` commands. Any command fails with `ENOTTY`.
+{% endif %}
+
+## Robustness
+
+| Promise | Expected |
+|---|---|
+{% for p in robust %}
+| `{{ p.term }}` | {% if p.status == "off" %}*Switched off in the contract.*{% else %}{{ p.description }}{% endif %} |
+{% endfor %}
+
+## The checks
+
+{% for group, items in groups %}
+**{{ group }}**
+
+{% for c in items %}
+- `{{ c.name }}`: {{ c.description }} *({{ c.contract }})*
+{% endfor %}
+
+{% endfor %}
+## Running under `resmgr check`
+
+- The driver is started as `./{{ s.name }}_resmgr`, with the arguments given by `--args`.
+- It should exit on `SIGTERM`. If it does not, it is stopped with `SIGKILL` after 3 s; the report notes this, but it is not a failure.
+- A driver that crashes fails the check it was handling, and the remaining checks are skipped.
+- A driver that stops answering is stopped after the target's test time limit.

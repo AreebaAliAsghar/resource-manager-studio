@@ -377,7 +377,7 @@ A build failure is **exit code 3**, and the message shows the first compiler err
 
 ### 6.4 The report
 
-`build/<name>/report.json` gains:
+A checked driver gets its own folder, `build/<name>-check/`, so it never overwrites the generated driver in `build/<name>/` (and a later `resmgr run` can never test the wrong binary by mistake). Its `report.json`, like every report, records:
 
 - `implementation`: `generated`, or `hand-written` with each source file's path and SHA-256 and the compiler flags used.
 - `contract`: the contract file's path and SHA-256.
@@ -386,7 +386,7 @@ A build failure is **exit code 3**, and the message shows the first compiler err
 - The test client's SHA-256, which shows that two implementations were checked by the same binary.
 
 Two more outputs support regression use:
-- **`build/<name>/certificate.json`** records, in one small file, the contract hash, the test-client hash, the driver source hashes, the QNX version and architecture, the time, and the verdict with its pass, fail and skip counts. Re-running the same inputs must give the same verdict.
+- **`certificate.json`**, next to the report, records, in one small file, the contract hash, the test-client hash, the driver source hashes, the QNX version and architecture, the time, and the verdict with its pass, fail and skip counts. Re-running the same inputs must give the same verdict.
 - **`--junit <file>`** writes the checks as JUnit XML, so `resmgr check` can gate a CI pipeline.
 
 Exit codes are the same as for `resmgr run`: `0` the driver meets the contract, `1` a check failed or the driver crashed or hung, `2` invalid contract, `3` build failed, `4` target or connection error.
@@ -419,7 +419,7 @@ Built with **Typer**, with **Rich** for clear, coloured output.
 Shared behaviour:
 - `--json` makes any command print machine-readable output instead of the formatted view.
 - Exit codes: `0` success, `1` a check failed or the driver crashed or hung, `2` invalid contract, `3` build failed, `4` target or connection error.
-- `resmgr run` and `resmgr check` save a report to `build/<name>/report.json`.
+- `resmgr run` saves its report to `build/<name>/report.json`, and `resmgr check` to `build/<name>-check/report.json`, each with a `certificate.json` beside it.
 - A failed check is printed with its contract line, for example: `✗ write_above_max  (thermo.yaml:13  state[0].max: 125)  expected EINVAL; temperature stays 125 · got EOK; temperature = 126`.
 - The CLI checks that the QNX environment is set up (`QNX_HOST`, `QNX_TARGET`, and `qcc` on `PATH`). If it isn't, it explains how to source `qnxsdp-env.sh`.
 
@@ -473,12 +473,12 @@ resmgr check examples/thermo.yaml --driver examples/handwritten/thermo/thermo_dr
 | Flag | The mistake | Caught by | Contract term | Expected | Actual | Kind of failure |
 |---|---|---|---|---|---|---|
 | `-DBUG_RANGE` | An off-by-one range check in `write()`: `value > 126` instead of `value > 125` | `write_above_max` | `state[0].max: 125` | `EINVAL`; temperature stays 125 | `EOK`; temperature = 126 | Contract violation: a value outside the range was accepted |
-| `-DBUG_ERRNO` | `SET_THRESHOLD` rejects an out-of-range value with `ERANGE` instead of the promised `EINVAL` | `devctl_set_SET_THRESHOLD_above_max` | `state[1].max: 125` | `EINVAL`; threshold unchanged | `ERANGE`; threshold unchanged | Wrong error code: the value is rejected, but not as promised |
+| `-DBUG_ERRNO` | `SET_THRESHOLD` rejects an out-of-range value with `ERANGE` instead of the promised `EINVAL` | `devctl_set_SET_THRESHOLD_below_min` and `devctl_set_SET_THRESHOLD_above_max` (the wrong code is used on both sides of the range) | `state[1].min: -40`, `state[1].max: 125` | `EINVAL`; threshold unchanged | `ERANGE`; threshold unchanged | Wrong error code: the value is rejected, but not as promised |
 | `-DBUG_SHORT_CRASH` | `SET_THRESHOLD` skips the payload-size check and reads the value through a pointer that is `NULL` when the payload is short | `robust_short_SET_THRESHOLD` | `robustness.short_payloads` | `EINVAL`; driver keeps running | No reply: the driver crashed with `SIGSEGV`; the remaining checks are skipped | Process failure |
 
 Every other check must still pass with each bug enabled, apart from the checks skipped after the crash. This shows that each check pinpoints its own bug.
 
-**Optional fourth bug:** `-DBUG_HANG` makes `GET_THRESHOLD` block forever. The existing watchdog catches it (*"stopped answering after 'devctl_get_GET_THRESHOLD'"*).
+**Optional fourth bug:** `-DBUG_HANG` makes `GET_THRESHOLD` block forever. The existing watchdog catches it. The first request that blocks is the read-back inside `devctl_set_SET_THRESHOLD`, so the message is *"stopped answering after 'devctl_get_GET_TEMPERATURE'"*, the last check that completed.
 
 **Acceptance criteria**
 - The clean reference driver passes every check on QNX 8.0.

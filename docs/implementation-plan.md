@@ -197,6 +197,8 @@ Done together, because it involves the installed SDP:
 - the generated driver passes the same contract with the same test-client hash;
 - each planted bug fails exactly as in spec §9.2, in 5 out of 5 runs.
 
+**Status: done (14 Dec 2026).** On QNX 8.0 the hand-written driver passes 24/24, both as a single `.c` file and through its Makefile. The generated driver passes the same contract, and the two runs used a byte-identical test client. Each planted bug was caught 5 out of 5 times (`BUG_HANG` once, as it takes 20 s). `BUG_ERRNO` is caught by both range-edge checks, because the wrong code is returned on both sides of the range; spec §9.2 now says so.
+
 ---
 
 ## Step 13: Dashboard for contract checking
@@ -261,4 +263,4 @@ If we fall behind, the order of priority is:
 
 ## Next action
 
-Steps 1–11 are complete. Once Step 11 is approved, begin **Step 12: Checking hand-written drivers**, then stop at its approval gate.
+Steps 1–12 are complete. Once Step 12 is approved, begin **Step 13: Dashboard for contract checking**, then stop at its approval gate.

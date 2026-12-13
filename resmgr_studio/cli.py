@@ -262,6 +262,8 @@ def _escape(text: object) -> str:
 
 def _print_outcome(out: Console, result, verbose: bool) -> None:  # result: PipelineResult
     name = result.name or str(result.spec_path)
+    if result.command == "check":
+        name += " (your driver)"
     took = _duration(result.duration_ms)
     r = result.report
     target = result.target or {}
@@ -310,18 +312,25 @@ def _print_outcome(out: Console, result, verbose: bool) -> None:  # result: Pipe
 
 
 def _run_pipeline_command(command: str, spec_path: Path, output: Path, config: Optional[Path],
-                          json_output: bool, verbose: bool) -> None:
+                          json_output: bool, verbose: bool, driver=None, junit: Optional[Path] = None) -> None:
     from resmgr_studio.pipeline import Pipeline
 
     listeners = []
     if not json_output:
         console.print(f"[bold]resmgr {command}[/bold] {spec_path}", highlight=False)
         listeners.append(PipelinePrinter(console, verbose, spec_path))
-    result = Pipeline(spec_path, command, output_dir=output, target_config_path=config, listeners=listeners).run()
+    result = Pipeline(spec_path, command, output_dir=output, target_config_path=config, listeners=listeners,
+                      driver=driver, junit_path=junit).run()
     if json_output:
         print(json.dumps(result.to_dict(), indent=2))
     else:
         _print_outcome(console, result, verbose)
+        for note in result.notes:
+            console.print(f"  [yellow]Note:[/yellow] {_escape(note)}", highlight=False, soft_wrap=True)
+        if result.certificate_path:
+            console.print(f"[dim]Certificate: {result.certificate_path}[/dim]", highlight=False)
+        if junit is not None:
+            console.print(f"[dim]JUnit: {junit}[/dim]", highlight=False)
     if result.exit_code != ExitCode.OK:
         raise typer.Exit(result.exit_code)
 
@@ -362,6 +371,66 @@ def run(spec: SpecArgument, output: OutputOption = Path("build"), config: Config
         json_output: JsonOption = False, verbose: VerboseOption = False) -> None:
     """The whole pipeline: validate, generate, build, deploy, start, test, stop, report."""
     _run_pipeline_command("run", spec, output, config, json_output, verbose)
+
+
+JunitOption = Annotated[Optional[Path], typer.Option("--junit", help="Also write the checks as JUnit XML, for CI.")]
+
+
+@app.command()
+def check(
+    spec: SpecArgument,
+    driver: Annotated[
+        list[Path],
+        typer.Option("--driver", "-d", help="Your driver: one or more .c files (repeat --driver), "
+                                            "or one directory with a Makefile that builds $(OUT)."),
+    ],
+    cflags: Annotated[str, typer.Option("--cflags", help='Extra compiler flags, e.g. "-DBUG_RANGE".')] = "",
+    args: Annotated[str, typer.Option("--args", help="Arguments to start the driver with.")] = "",
+    output: OutputOption = Path("build"),
+    config: ConfigOption = None,
+    junit: JunitOption = None,
+    json_output: JsonOption = False,
+    verbose: VerboseOption = False,
+) -> None:
+    """Check a hand-written driver against the contract on QNX, with the same checks a generated one gets.
+
+    The driver is built with qcc against the contract header (<name>_devctl.h), started on the target,
+    checked, and stopped. The report and a conformance certificate go in <output>/<name>-check/.
+    """
+    from resmgr_studio.handwritten import DriverSource, DriverSourceError
+
+    try:
+        source = DriverSource(paths=list(driver), cflags=cflags, args=args)
+    except DriverSourceError as err:
+        err_console.print(f"[red]✗[/red] {_escape(str(err))}", highlight=False, soft_wrap=True)
+        raise typer.Exit(ExitCode.BUILD_FAILED) from err
+    _run_pipeline_command("check", spec, output, config, json_output, verbose, driver=source, junit=junit)
+
+
+@app.command()
+def contract(
+    spec_path: SpecArgument,
+    output: Annotated[
+        Optional[Path], typer.Option("--output", "-o", help="Folder for the files (default: build/<name>-contract/).")
+    ] = None,
+    json_output: Annotated[bool, typer.Option("--json", help="Print machine-readable results.")] = False,
+) -> None:
+    """Write what you need to implement a contract by hand: the header and CONTRACT.md."""
+    from resmgr_studio.generator import contract_files, write_project
+
+    spec = _load_or_exit(spec_path)
+    files = contract_files(spec)
+    out_dir = output if output is not None else Path("build") / f"{spec.name}-contract"
+    write_project(files, out_dir)
+    if json_output:
+        print(json.dumps({"name": spec.name, "output": str(out_dir), "files": sorted(files)}, indent=2))
+        return
+    console.print(f"[green]✓[/green] Contract for [bold]{spec.name}[/bold] → {out_dir}/", highlight=False)
+    for rel in files:
+        console.print(f"    {rel}", highlight=False)
+    console.print(f"  Write your driver with [bold]#include \"{spec.name}_devctl.h\"[/bold], then check it:",
+                  highlight=False)
+    console.print(f"    resmgr check {spec_path} --driver my_driver.c", highlight=False)
 
 
 # --------------------------------------------------------------------------

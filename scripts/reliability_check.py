@@ -38,6 +38,7 @@ sys.path.insert(0, str(REPO))
 from resmgr_studio import pipeline as pipeline_module  # noqa: E402
 from resmgr_studio.exit_codes import ExitCode  # noqa: E402
 from resmgr_studio.generator import generate, write_project  # noqa: E402
+from resmgr_studio.handwritten import DriverSource  # noqa: E402
 from resmgr_studio.pipeline import Pipeline, PipelineResult, check_qnx_environment  # noqa: E402
 from resmgr_studio.spec import load_spec  # noqa: E402
 from resmgr_studio.target import SshTransport, TargetConfig, TargetError, TargetRunner, load_target_config  # noqa: E402
@@ -107,19 +108,24 @@ class Drill:
     verify: Callable[[PipelineResult], str] | None = None
 
 
-def only_failure(check: str, expected: str, actual: str) -> Callable[[PipelineResult], str]:
-    """The named check, and nothing else, must fail with exactly this expected/actual pair."""
+def only_failures(*wanted: tuple[str, str, str]) -> Callable[[PipelineResult], str]:
+    """Exactly these checks, and nothing else, must fail, each with this (check, expected, actual)."""
     def verify(result: PipelineResult) -> str:
         r = result.report
         if r is None:
             return "no test report"
         bad = [c for c in r.checks if c.status != "pass"]
-        if [c.check for c in bad] != [check]:
-            return f"wanted only {check} to fail; got {[c.check for c in bad]}"
-        if (bad[0].expected, bad[0].actual) != (expected, actual):
-            return f"wanted {expected!r} → {actual!r}; got {bad[0].expected!r} → {bad[0].actual!r}"
+        if [c.check for c in bad] != [w[0] for w in wanted]:
+            return f"wanted only {[w[0] for w in wanted]} to fail; got {[c.check for c in bad]}"
+        for c, (_, expected, actual) in zip(bad, wanted):
+            if (c.expected, c.actual) != (expected, actual):
+                return f"{c.check}: wanted {expected!r} → {actual!r}; got {c.expected!r} → {c.actual!r}"
         return ""
     return verify
+
+
+def only_failure(check: str, expected: str, actual: str) -> Callable[[PipelineResult], str]:
+    return only_failures((check, expected, actual))
 
 
 def crash_then_skips(check: str) -> Callable[[PipelineResult], str]:
@@ -248,12 +254,106 @@ def run_drills(runner: TargetRunner) -> bool:
 
 
 # --------------------------------------------------------------------------
+# Part 3: the hand-written reference driver and its planted bugs (spec §9)
+# --------------------------------------------------------------------------
+
+HANDWRITTEN = REPO / "examples" / "handwritten" / "thermo"
+
+
+def all_pass(expected_checks: int) -> Callable[[PipelineResult], str]:
+    def verify(result: PipelineResult) -> str:
+        r = result.report
+        if r is None or not r.ok:
+            return f"not every check passed: {[c.check for c in (r.failures if r else [])]}"
+        return "" if len(r.checks) == expected_checks else f"{len(r.checks)} checks, wanted {expected_checks}"
+    return verify
+
+
+def handwritten_drills(runner: TargetRunner, bug_runs: int) -> bool:
+    print(f"\n{BOLD}Hand-written driver: {HANDWRITTEN.relative_to(REPO)}{RESET}")
+    thermo = REPO / "examples" / "thermo.yaml"
+    config = runner.config
+    all_good = True
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+
+        def check(paths: list[Path], cflags: str = "") -> PipelineResult:
+            return Pipeline(thermo, "check", output_dir=out, target_config=config,
+                            driver=DriverSource(paths, cflags=cflags)).run()
+
+        # The generated driver and the hand-written one, checked by the same test client.
+        generated = Pipeline(thermo, "run", output_dir=out, target_config=config).run()
+        clean = check([HANDWRITTEN / "thermo_driver.c"])
+        expected = len(generated.report.checks) if generated.report else 0
+        same_source = generated.test_client["source_sha256"] == clean.test_client["source_sha256"]
+        same_binary = generated.test_client["binary_sha256"] == clean.test_client["binary_sha256"]
+        for label, result in (("generated driver", generated), ("hand-written, single file", clean)):
+            problem = all_pass(expected)(result)
+            stray = stray_drivers(runner)
+            good = result.ok and not problem and stray == 0
+            all_good &= good
+            print(f"  {ok(good)} {label:<28} {result.report.passed_count if result.report else 0}/{expected} "
+                  f"checks  left running: {stray}" + (f"  {RED}{problem}{RESET}" if problem else ""))
+        all_good &= same_source and same_binary
+        print(f"  {ok(same_source and same_binary)} same test client          source "
+              f"{'identical' if same_source else 'DIFFERENT'}, binary {'identical' if same_binary else 'DIFFERENT'} "
+              f"(sha256 {clean.test_client['binary_sha256'][:12]}…)")
+
+        via_make = check([HANDWRITTEN])
+        problem = all_pass(expected)(via_make)
+        good = via_make.ok and not problem and stray_drivers(runner) == 0
+        all_good &= good
+        print(f"  {ok(good)} {'hand-written, via Makefile':<28} "
+              f"{via_make.report.passed_count if via_make.report else 0}/{expected} checks"
+              + (f"  {RED}{problem}{RESET}" if problem else ""))
+
+        bugs = [
+            ("-DBUG_RANGE", bug_runs, only_failure("write_above_max", "EINVAL; 125", "EOK; 126")),
+            ("-DBUG_ERRNO", bug_runs,  # wrong code on both sides of the range, so both edge checks catch it
+             only_failures(("devctl_set_SET_THRESHOLD_below_min", "EINVAL; 125", "ERANGE; 125"),
+                           ("devctl_set_SET_THRESHOLD_above_max", "EINVAL; 125", "ERANGE; 125"))),
+            ("-DBUG_SHORT_CRASH", bug_runs, crash_then_skips("robust_short_SET_THRESHOLD")),
+            ("-DBUG_HANG", 1, lambda r: "" if r.error and "stopped answering after 'devctl_get_GET_TEMPERATURE'"
+             in r.error else f"unexpected: {r.error!r}"),
+        ]
+        for flag, runs, verify in bugs:
+            outcomes, problems = [], []
+            last = None
+            for _ in range(runs):
+                last = check([HANDWRITTEN / "thermo_driver.c"], cflags=flag)
+                problem = verify(last) if last.exit_code == ExitCode.TESTS_FAILED else f"exit {int(last.exit_code)}"
+                stray = stray_drivers(runner)
+                outcomes.append(not problem and stray == 0)
+                if problem:
+                    problems.append(problem)
+            good = all(outcomes)
+            all_good &= good
+            print(f"  {ok(good)} {flag:<28} caught {sum(outcomes)}/{runs}")
+            for problem in sorted(set(problems)):
+                print(f"      {RED}{problem}{RESET}")
+            if last is not None and last.report is not None:
+                for c in last.report.checks:
+                    if c.status == "fail":
+                        print(f"      {DIM}{c.check} [{c.contract}, line {c.contract_line}]: "
+                              f"expected {c.expected!r}, got {c.actual!r}{RESET}")
+                skipped = sum(1 for c in last.report.checks if c.status == "skip")
+                if skipped:
+                    print(f"      {DIM}{skipped} later checks skipped: driver not running{RESET}")
+            if last is not None and last.error:
+                print(f"      {DIM}{last.error}{RESET}")
+    return all_good
+
+
+# --------------------------------------------------------------------------
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--runs", type=int, default=10, help="runs per example (default 10)")
     parser.add_argument("--no-faults", action="store_true", help="skip the fault drills")
+    parser.add_argument("--bug-runs", type=int, default=5, help="runs per planted bug in the hand-written driver")
+    parser.add_argument("--no-handwritten", action="store_true", help="skip the hand-written driver drills")
     parser.add_argument("--config", type=Path, default=None, help="target settings file")
     args = parser.parse_args()
 
@@ -275,6 +375,8 @@ def main() -> int:
         good = stress(runner, args.runs, Path(tmp))
     if not args.no_faults:
         good &= run_drills(runner)
+    if not args.no_handwritten:
+        good &= handwritten_drills(runner, args.bug_runs)
     took = time.monotonic() - began
     verdict = f"{GREEN}{BOLD}ALL GOOD{RESET}" if good else f"{RED}{BOLD}PROBLEMS FOUND{RESET}"
     print(f"\n{verdict} in {took:.0f} s")

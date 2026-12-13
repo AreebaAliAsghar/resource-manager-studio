@@ -212,14 +212,18 @@ class TargetRunner:
 
     # -- start ----------------------------------------------------------------
 
-    def start(self, name: str, path: str, timeout_s: float = START_TIMEOUT_S) -> StartResult:
+    def start(self, name: str, path: str, timeout_s: float = START_TIMEOUT_S,
+              args: list[str] | None = None) -> StartResult:
         """Start the driver in the background and wait until its path exists.
 
         A driver left over from an earlier run is stopped first. If the path is
         still taken after that, something else owns it and we stop with an error.
+        `args` are passed to the driver, each one quoted for the shell.
         """
         d, p, n = _q(self.device_dir(name)), _q(path), _q(name)
         grace = _ticks(STOP_GRACE_S)
+        command = " ".join([f"./{name}_resmgr", *(_q(a) for a in args or [])])
+        supervisor = _q(f'{command} & echo $! > driver.pid; wait $!; echo "$! $?" > driver.exit')
         script = f"""
 cd {d} 2>/dev/null || exit {_EXIT_NO_DIR}
 leftover=0
@@ -239,8 +243,7 @@ fi
 i=0; while [ -e {p} ] && [ $i -lt {grace} ]; do sleep 0.1; i=$((i+1)); done
 [ -e {p} ] && exit {_EXIT_PATH_BUSY}
 rm -f driver.exit
-nohup sh -c './{n}_resmgr & echo $! > driver.pid; wait $!; echo "$! $?" > driver.exit' \\
-    > driver.log 2>&1 < /dev/null &
+nohup sh -c {supervisor} > driver.log 2>&1 < /dev/null &
 i=0; while [ ! -s driver.pid ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done
 pid=$(cat driver.pid 2>/dev/null)
 [ -n "$pid" ] || exit {_EXIT_DIED}
