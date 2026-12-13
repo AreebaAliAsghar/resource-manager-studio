@@ -214,4 +214,4 @@ If we fall behind, the order of priority is: steps 1–8 (the working core on QN
 
 ## Next action
 
-Begin **Step 1: Project foundation**, then stop at its approval gate.
+Steps 1–10 are complete. Begin **Step 11: AI assistant**, then stop at its approval gate.
