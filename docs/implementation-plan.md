@@ -159,34 +159,76 @@ Done together, because it involves the installed SDP:
 
 ---
 
-## Step 11: AI assistant
+> **Revision 2 (13 Dec).** After finding resmgr-kit (a generator) and resfuzz (a fuzzer) in the same hackathon, the spec was revised: the YAML spec becomes an executable contract that also checks **hand-written** drivers. Steps 11–12 below replace the AI assistant. Docs and submission move to steps 13–14.
 
-**Implements:** spec §9
+## Step 11: Contract terms and contract-aware checks
 
-- `resmgr_studio/ai/prompts/draft_spec.md`, the system prompt, grounded in the schema and the example specs.
-- The drafter: one correction attempt after validation, an assumptions note, and a graceful message when no key or network is available.
-- The `resmgr draft` command, the `/api/ai/draft` endpoint, and the *Describe it* box in the dashboard.
-- An evaluation over 10 varied descriptions.
+**Implements:** spec §2.3–2.5, §3.3, §4
 
-**Done when:** at least 8 of the 10 descriptions produce valid specs, the three demo descriptions pass on QNX, and everything else still works offline.
+- Contract terms:
+  - `min`/`max` for numeric fields, enforced by the generated driver and exported as constants in the contract header.
+  - The `robustness` section with its defaults, and validation rules for both.
+- The test client:
+  - range checks, and the robustness checks (oversized write, short payloads, unknown commands, read-only descriptor, concurrent clients), each followed by a liveness re-read;
+  - every check carries its `group` and `contract` term;
+  - after a driver dies, the check that caused it fails and every remaining check is skipped.
+- The host maps each contract term to its YAML line, and builds the coverage map in the report.
+- Examples updated with ranges; golden files refreshed; the CLI prints the contract line for failed checks.
+- The client error when a driver dies mid-request is confirmed on QNX 8.0 (spec §15, question 5).
+
+**Done when:** all three examples pass every extended check on QNX 8.0, the reliability script still passes, and a sabotaged generated driver shows the failed contract line.
 
 ---
 
-## Step 12: Documentation and tutorial
+## Step 12: Checking hand-written drivers
 
-**Implements:** spec §11, §12
+**Implements:** spec §6, §9 (the core of revision 2)
 
-- A README with a quick start of five steps or fewer, a screenshot or GIF, the architecture diagram and the requirements.
-- `docs/tutorial.md`, following the outline in §12, with screenshots.
+- `resmgr contract` (the contract header plus `CONTRACT.md`) and `resmgr check` with the `.c` and `Makefile` build forms, `--cflags` and `--args`.
+- The report records the implementation, the source hashes, the contract hash and the test-client hash.
+- A **conformance certificate** that ties those hashes to the QNX version and the verdict, and `--junit` output so a contract can gate CI (see `docs/competitive-comparison.md`, section 4).
+- `examples/handwritten/thermo/thermo_driver.c`, written independently in a different style, with the planted bugs `BUG_RANGE`, `BUG_ERRNO`, `BUG_SHORT_CRASH` and the optional `BUG_HANG`.
+- Planted-bug drills added to `scripts/reliability_check.py`; pipeline tests for the check mode with the fake QNX.
+
+**Done when:**
+- the clean reference driver passes every check on QNX;
+- the generated driver passes the same contract with the same test-client hash;
+- each planted bug fails exactly as in spec §9.2, in 5 out of 5 runs.
+
+---
+
+## Step 13: Dashboard for contract checking
+
+**Implements:** spec §10
+
+In priority order:
+1. **Contract violation cards:** the failed check, the contract line (highlighted in the YAML editor), the expected and actual results, and the driver's fate.
+2. **Driver source:** a *My driver* mode, loading the reference driver, and a **fault lab** to switch planted bugs on and off. Adds the API's `driver` field and `/api/drivers/reference`.
+3. **Compare:** the generated and hand-written runs side by side.
+4. **Coverage map**, plus range and robustness inputs in the form.
+
+**Done when:** the full demo flow works in a Windows browser on real QNX:
+1. the generated driver passes;
+2. the reference driver passes;
+3. each planted bug is caught and shown on a violation card.
+
+---
+
+## Step 14: Documentation and tutorial
+
+**Implements:** spec §12, §13
+
+- A README with a quick start of five steps or fewer, a screenshot or GIF, the architecture diagram, the positioning table and the requirements.
+- `docs/tutorial.md`, following the outline in §13, with screenshots.
 - `docs/architecture.md`.
 
 **Done when:** the tutorial has been followed from start to finish on a clean checkout, with every check passing.
 
 ---
 
-## Step 13: Submission kit
+## Step 15: Submission kit
 
-**Implements:** spec §13 (final milestone)
+**Implements:** spec §14 (final milestone)
 
 - A demo video script that follows the story in `product-vision.md`, with timing for each beat (under three minutes in total).
 - Devpost text: tagline, the problem, what it does, how we built it, challenges, what we learned, what's next, and the technologies used.
@@ -201,17 +243,20 @@ Done together, because it involves the installed SDP:
 
 | Time (PKT) | Steps |
 |---|---|
-| 13 Dec, now → night | 1–4 (while the SDP installs), then 5 |
-| 14 Dec, morning | 6–8 |
-| 14 Dec, afternoon | 9–10 |
-| 14 Dec, night | 11 |
-| 15 Dec, by 2 PM | 12, then **feature freeze** |
-| 15 Dec, 2–8 PM | 13 and **submit** |
+| 13 Dec | 1–10 **done** |
+| 13 Dec, night | 11 |
+| 14 Dec, morning | 12 |
+| 14 Dec, afternoon–evening | 13 |
+| 15 Dec, by 2 PM | 14, then **feature freeze** |
+| 15 Dec, 2–8 PM | 15 and **submit** |
 
-If we fall behind, the order of priority is: steps 1–8 (the working core on QNX), then 12–13 (documentation and submission), then 9–11 (dashboard and AI). The full scope stays the goal, and this order only decides what gets attention first.
+If we fall behind, the order of priority is:
+1. Steps 11–12: the hand-written driver passing the same contract, and the three planted bugs caught on QNX.
+2. Steps 14–15: documentation and submission.
+3. Step 13: dashboard additions, violation cards first.
 
 ---
 
 ## Next action
 
-Steps 1–10 are complete. Begin **Step 11: AI assistant**, then stop at its approval gate.
+Steps 1–10 are complete, and spec revision 2 is awaiting review. Once it is approved, begin **Step 11: Contract terms and contract-aware checks**, then stop at its approval gate.
