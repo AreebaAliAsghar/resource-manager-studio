@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AreebaAliAsghar/resource-manager-studio/schema/device-spec.schema.json",
+  "title": "ResMgr Studio device specification",
+  "$defs": {
+    "Command": {
+      "additionalProperties": false,
+      "description": "A devctl() command the device supports.",
+      "properties": {
+        "name": {
+          "description": "UPPER_SNAKE command name, e.g. `SET_THRESHOLD`.",
+          "pattern": "^[A-Z][A-Z0-9_]{1,31}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`get` (device \u2192 client), `set` (client \u2192 device) or `action` (applies a fixed value).",
+          "enum": [
+            "get",
+            "set",
+            "action"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "field": {
+          "description": "The state field this command reads or changes.",
+          "title": "Field",
+          "type": "string"
+        },
+        "value": {
+          "default": null,
+          "description": "The value an `action` command applies.",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "field"
+      ],
+      "title": "Command",
+      "type": "object"
+    },
+    "ReadSpec": {
+      "additionalProperties": false,
+      "description": "How the device's state appears when the device file is read.",
+      "properties": {
+        "format": {
+          "description": "Text template. `{field}` inserts a state value; `{{` and `}}` insert literal braces.",
+          "title": "Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "format"
+      ],
+      "title": "ReadSpec",
+      "type": "object"
+    },
+    "StateField": {
+      "additionalProperties": false,
+      "description": "One piece of simulated device state, such as a temperature reading.",
+      "properties": {
+        "name": {
+          "description": "C identifier for this field, e.g. `temperature`.",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "description": "Value type.",
+          "enum": [
+            "int32",
+            "uint32",
+            "bool",
+            "enum",
+            "string"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "initial": {
+          "description": "Value the device starts with.",
+          "title": "Initial"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "items": {},
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Allowed values (enum only): 2\u20138 lowercase identifiers.",
+          "title": "Values"
+        },
+        "max_length": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Maximum length in characters (string only), 1\u2013128. Default 32.",
+          "title": "Max Length"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "initial"
+      ],
+      "title": "StateField",
+      "type": "object"
+    },
+    "WriteSpec": {
+      "additionalProperties": false,
+      "description": "Which state field a plain write() updates.",
+      "properties": {
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "State field updated by write(). Omit for a read-only device.",
+          "title": "Target"
+        }
+      },
+      "title": "WriteSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A complete device specification.",
+  "properties": {
+    "name": {
+      "description": "Device name: a lowercase C identifier, 2\u201324 characters.",
+      "pattern": "^[a-z][a-z0-9_]{1,23}$",
+      "title": "Name",
+      "type": "string"
+    },
+    "description": {
+      "description": "One sentence describing the device (200 characters at most).",
+      "title": "Description",
+      "type": "string"
+    },
+    "path": {
+      "description": "Where the device appears, e.g. `/dev/thermo`.",
+      "pattern": "^/dev/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$",
+      "title": "Path",
+      "type": "string"
+    },
+    "permissions": {
+      "default": "0666",
+      "description": "Octal permissions as a quoted string, e.g. \"0666\".",
+      "pattern": "^0?[0-7]{3}$",
+      "title": "Permissions",
+      "type": "string"
+    },
+    "state": {
+      "description": "Simulated device state: 1\u20138 fields.",
+      "items": {
+        "$ref": "#/$defs/StateField"
+      },
+      "title": "State",
+      "type": "array"
+    },
+    "read": {
+      "$ref": "#/$defs/ReadSpec"
+    },
+    "write": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WriteSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Omit (or leave `target` empty) for a read-only device."
+    },
+    "commands": {
+      "description": "devctl() commands: 0\u201316.",
+      "items": {
+        "$ref": "#/$defs/Command"
+      },
+      "title": "Commands",
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "description",
+    "path",
+    "state",
+    "read"
+  ],
+  "type": "object"
+}

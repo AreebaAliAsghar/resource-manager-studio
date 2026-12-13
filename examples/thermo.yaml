@@ -1,0 +1,34 @@
+# Simulated temperature sensor.
+#   cat /dev/thermo          -> current temperature
+#   echo 25 > /dev/thermo    -> set the simulated reading
+#   devctl commands read the temperature and manage an alert threshold.
+
+name: thermo
+description: Simulated temperature sensor with an adjustable alert threshold.
+path: /dev/thermo
+permissions: "0666"
+
+state:
+  - name: temperature
+    type: int32
+    initial: 22
+  - name: threshold
+    type: int32
+    initial: 30
+
+read:
+  format: "{temperature}\n"
+
+write:
+  target: temperature
+
+commands:
+  - name: GET_TEMPERATURE
+    kind: get
+    field: temperature
+  - name: SET_THRESHOLD
+    kind: set
+    field: threshold
+  - name: GET_THRESHOLD
+    kind: get
+    field: threshold

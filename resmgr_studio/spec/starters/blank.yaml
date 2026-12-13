@@ -1,0 +1,30 @@
+# A minimal device spec. Edit it to describe your device, then run:
+#   resmgr validate <this file>
+#
+# Field reference: .claude/specs/product-spec.md, section 2.3
+# Types: int32, uint32, bool, enum (needs `values`), string (optional `max_length`)
+# Command kinds: get (device -> client), set (client -> device), action (applies `value`)
+
+name: mydevice
+description: Describe what this device does in one sentence.
+path: /dev/mydevice
+permissions: "0666"
+
+state:
+  - name: value
+    type: int32
+    initial: 0
+
+read:
+  format: "{value}\n"
+
+write:
+  target: value
+
+commands:
+  - name: GET_VALUE
+    kind: get
+    field: value
+  - name: SET_VALUE
+    kind: set
+    field: value

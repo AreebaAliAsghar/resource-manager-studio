@@ -38,7 +38,7 @@ resmgr = "resmgr_studio.cli:app"
 include = ["resmgr_studio*"]
 
 [tool.setuptools.package-data]
-resmgr_studio = ["generator/templates/*.j2", "ai/prompts/*.md"]
+resmgr_studio = ["generator/templates/*.j2", "ai/prompts/*.md", "spec/starters/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -3,20 +3,32 @@
 Commands are added step by step, following docs/implementation-plan.md.
 """
 
+from __future__ import annotations
+
+import json
+import re
+from enum import Enum
+from importlib import resources
+from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
 from rich.console import Console
 
 from resmgr_studio import __version__
+from resmgr_studio.exit_codes import ExitCode
+from resmgr_studio.spec import DeviceSpec, SpecError, load_spec
+from resmgr_studio.spec.models import NAME_PATTERN
 
 app = typer.Typer(
     name="resmgr",
     help="Describe a device and get a working, tested QNX resource manager.",
     no_args_is_help=True,
     add_completion=False,
+    rich_markup_mode="rich",
 )
 console = Console()
+err_console = Console(stderr=True)
 
 
 def _show_version(value: bool) -> None:
@@ -39,3 +51,99 @@ def main(
     ] = None,
 ) -> None:
     """Describe a device and get a working, tested QNX resource manager."""
+
+
+# --------------------------------------------------------------------------
+# resmgr init
+# --------------------------------------------------------------------------
+
+
+class Template(str, Enum):
+    thermo = "thermo"
+    doorlock = "doorlock"
+    led = "led"
+    blank = "blank"
+
+
+def _starter_text(template: Template) -> str:
+    return resources.files("resmgr_studio.spec").joinpath("starters", f"{template.value}.yaml").read_text("utf-8")
+
+
+@app.command()
+def init(
+    name: Annotated[str, typer.Argument(help="Device name, e.g. [bold]thermo[/bold]. Also used for the /dev path.")],
+    template: Annotated[
+        Template, typer.Option("--template", "-t", help="Starter to copy.")
+    ] = Template.blank,
+    output_dir: Annotated[
+        Path, typer.Option("--output-dir", "-o", help="Folder to write <name>.yaml into.")
+    ] = Path("."),
+    force: Annotated[bool, typer.Option("--force", "-f", help="Overwrite an existing file.")] = False,
+) -> None:
+    """Create a starter device spec."""
+    if not re.fullmatch(NAME_PATTERN, name):
+        err_console.print(
+            f"[red]✗[/red] '{name}' is not a valid device name. Use 2–24 lowercase letters, digits "
+            "or '_', starting with a letter (e.g. [bold]thermo[/bold], [bold]door_lock[/bold])."
+        )
+        raise typer.Exit(ExitCode.INVALID_SPEC)
+
+    target = output_dir / f"{name}.yaml"
+    if target.exists() and not force:
+        err_console.print(f"[red]✗[/red] {target} already exists. Use [bold]--force[/bold] to overwrite it.")
+        raise typer.Exit(ExitCode.INVALID_SPEC)
+
+    text = _starter_text(template)
+    text = re.sub(r"(?m)^name: .*$", f"name: {name}", text, count=1)
+    text = re.sub(r"(?m)^path: .*$", f"path: /dev/{name}", text, count=1)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    console.print(f"[green]✓[/green] Created [bold]{target}[/bold] from the [bold]{template.value}[/bold] starter.")
+    console.print(f"  Next: edit it, then run [bold]resmgr validate {target}[/bold]")
+
+
+# --------------------------------------------------------------------------
+# resmgr validate
+# --------------------------------------------------------------------------
+
+
+def _summary(spec: DeviceSpec) -> str:
+    fields = len(spec.state)
+    cmds = len(spec.commands)
+    access = "read-only" if spec.is_read_only else f"writes → {spec.write_target.name}"  # type: ignore[union-attr]
+    return (
+        f"{spec.name} → {spec.path} · {fields} state field{'s' if fields != 1 else ''} · "
+        f"{cmds} command{'s' if cmds != 1 else ''} · {access}"
+    )
+
+
+@app.command()
+def validate(
+    specs: Annotated[list[Path], typer.Argument(help="One or more spec files.")],
+    json_output: Annotated[bool, typer.Option("--json", help="Print machine-readable results.")] = False,
+) -> None:
+    """Check device specs and explain any problems."""
+    results = []
+    all_ok = True
+    for path in specs:
+        try:
+            spec = load_spec(path)
+        except SpecError as err:
+            all_ok = False
+            results.append({"file": str(path), "valid": False, "issues": [i.to_dict() for i in err.issues]})
+            if not json_output:
+                n = len(err.issues)
+                console.print(f"[red]✗[/red] [bold]{path}[/bold] — {n} problem{'s' if n != 1 else ''}")
+                for issue in err.issues:
+                    where = f"[cyan]{issue.path}[/cyan]: " if issue.path else ""
+                    console.print(f"    {where}{issue.message}", highlight=False, soft_wrap=True)
+        else:
+            results.append({"file": str(path), "valid": True, "name": spec.name, "path": spec.path})
+            if not json_output:
+                console.print(f"[green]✓[/green] [bold]{path}[/bold]  {_summary(spec)}", highlight=False, soft_wrap=True)
+
+    if json_output:
+        print(json.dumps({"valid": all_ok, "results": results}, indent=2))
+    if not all_ok:
+        raise typer.Exit(ExitCode.INVALID_SPEC)

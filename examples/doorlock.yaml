@@ -1,0 +1,34 @@
+# Simulated door lock.
+#   cat /dev/doorlock              -> locked | unlocked
+#   echo unlocked > /dev/doorlock  -> change the state directly
+#   LOCK and UNLOCK are devctl actions; GET_STATE reads the state.
+
+name: doorlock
+description: Simulated door lock that can be locked, unlocked and queried.
+path: /dev/doorlock
+permissions: "0666"
+
+state:
+  - name: lock_state
+    type: enum
+    values: [locked, unlocked]
+    initial: locked
+
+read:
+  format: "{lock_state}\n"
+
+write:
+  target: lock_state
+
+commands:
+  - name: LOCK
+    kind: action
+    field: lock_state
+    value: locked
+  - name: UNLOCK
+    kind: action
+    field: lock_state
+    value: unlocked
+  - name: GET_STATE
+    kind: get
+    field: lock_state
