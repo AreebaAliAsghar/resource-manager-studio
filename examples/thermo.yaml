@@ -12,9 +12,13 @@ state:
   - name: temperature
     type: int32
     initial: 22
+    min: -40        # the sensor's rated range, in °C
+    max: 125
   - name: threshold
     type: int32
     initial: 30
+    min: -40
+    max: 125
 
 read:
   format: "{temperature}\n"
@@ -32,3 +36,7 @@ commands:
   - name: GET_THRESHOLD
     kind: get
     field: threshold
+
+# Promises about bad requests. Everything else here keeps its default.
+robustness:
+  concurrent_clients: 8

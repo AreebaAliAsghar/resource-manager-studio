@@ -18,6 +18,12 @@
 
 #define THERMO_PATH "/dev/thermo"
 
+/* Allowed ranges, inclusive. A write() or set command outside them fails with EINVAL. */
+#define THERMO_TEMPERATURE_MIN (-40)
+#define THERMO_TEMPERATURE_MAX 125
+#define THERMO_THRESHOLD_MIN (-40)
+#define THERMO_THRESHOLD_MAX 125
+
 /*
  * Command codes.
  *   __DIOF: the device returns data to the client   (get)

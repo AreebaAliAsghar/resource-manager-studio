@@ -45,6 +45,7 @@ from resmgr_studio.target import SshTransport, TargetConfig, TargetError, Target
 EXAMPLES = ("thermo", "doorlock", "led")
 WRITE_VERIFY = "    int status = iofunc_write_verify(ctp, msg, ocb, NULL);\n"
 CREATE_CHANNEL = "    dispatch_t *dpp = dispatch_create_channel(-1, DISPATCH_FLAG_NOLOCK);\n"
+SET_THRESHOLD_SIZE_CHECK = "        if (!input_ok(ctp, msg, sizeof value)) {\n"  # thermo's only set command
 
 GREEN, RED, DIM, BOLD, RESET = "\033[32m", "\033[31m", "\033[2m", "\033[1m", "\033[0m"
 if not sys.stdout.isatty():
@@ -102,6 +103,44 @@ class Drill:
     expect_exit: ExitCode
     expect_text: str
     run: Callable[[], PipelineResult]
+    # Extra condition on the result; returns a problem description, or "" if all is well.
+    verify: Callable[[PipelineResult], str] | None = None
+
+
+def only_failure(check: str, expected: str, actual: str) -> Callable[[PipelineResult], str]:
+    """The named check, and nothing else, must fail with exactly this expected/actual pair."""
+    def verify(result: PipelineResult) -> str:
+        r = result.report
+        if r is None:
+            return "no test report"
+        bad = [c for c in r.checks if c.status != "pass"]
+        if [c.check for c in bad] != [check]:
+            return f"wanted only {check} to fail; got {[c.check for c in bad]}"
+        if (bad[0].expected, bad[0].actual) != (expected, actual):
+            return f"wanted {expected!r} → {actual!r}; got {bad[0].expected!r} → {bad[0].actual!r}"
+        return ""
+    return verify
+
+
+def crash_then_skips(check: str) -> Callable[[PipelineResult], str]:
+    """Checks before the crash pass, the crashing check fails, and every later one is skipped."""
+    def verify(result: PipelineResult) -> str:
+        r = result.report
+        if r is None or not r.complete:
+            return "the test client did not finish its report"
+        names = [c.check for c in r.checks]
+        if check not in names:
+            return f"{check} was not run"
+        at = names.index(check)
+        before, crashed, after = r.checks[:at], r.checks[at], r.checks[at + 1:]
+        if any(c.status != "pass" for c in before):
+            return f"an earlier check failed: {[c.check for c in before if c.status != 'pass']}"
+        if crashed.status != "fail" or "stopped running" not in crashed.detail:
+            return f"{check} was not marked as where the driver stopped: {crashed.detail!r}"
+        if not after or any(c.status != "skip" for c in after):
+            return "the checks after the crash were not all skipped"
+        return ""
+    return verify
 
 
 def _sabotaged_build(out: Path, old: str, new: str) -> Path:
@@ -161,9 +200,17 @@ def drills(runner: TargetRunner, root: Path) -> list[Drill]:
         Drill("driver segfaults mid-test", ExitCode.TESTS_FAILED, "crashed with SIGSEGV",
               test_faulty("segfault", WRITE_VERIFY,
                           WRITE_VERIFY + "    if (msg->i.nbytes > 2) { volatile int *p = NULL; *p = 1; }\n")),
-        Drill("driver hangs in a handler", ExitCode.TESTS_FAILED, "stopped answering after 'write_valid_1'",
+        Drill("driver hangs in a handler", ExitCode.TESTS_FAILED, "stopped answering after 'read_eof'",
               test_faulty("hang", WRITE_VERIFY,
                           WRITE_VERIFY + "    if (msg->i.nbytes > 2) { for (;;) { sleep(1); } }\n")),
+        Drill("range off by one", ExitCode.TESTS_FAILED, "",
+              test_faulty("range", "n > THERMO_TEMPERATURE_MAX", "n > THERMO_TEMPERATURE_MAX + 1"),
+              only_failure("write_above_max", "EINVAL; 125", "EOK; 126")),
+        Drill("crash on a short payload", ExitCode.TESTS_FAILED, "robust_short_SET_THRESHOLD: the driver crashed",
+              test_faulty("short", SET_THRESHOLD_SIZE_CHECK,
+                          "        if (msg->i.nbytes < sizeof value) { volatile int *p = NULL; *p = 1; }\n"
+                          + SET_THRESHOLD_SIZE_CHECK),
+              crash_then_skips("robust_short_SET_THRESHOLD")),
         Drill("template produces bad C", ExitCode.BUILD_FAILED, "error: unknown type name 'this'", compile_error),
         Drill("invalid spec", ExitCode.INVALID_SPEC, "has 3 problems", invalid_spec),
         Drill("target unreachable", ExitCode.TARGET_ERROR, "Cannot reach the target", unreachable),
@@ -180,11 +227,23 @@ def run_drills(runner: TargetRunner) -> bool:
             took = time.monotonic() - began
             said = " ".join(filter(None, [result.error, result.driver_exit]))
             stray = stray_drivers(runner)
-            good = result.exit_code == drill.expect_exit and drill.expect_text in said and stray == 0
+            problem = drill.verify(result) if drill.verify else ""
+            good = (result.exit_code == drill.expect_exit and drill.expect_text in said and stray == 0
+                    and not problem)
             all_good &= good
             print(f"  {ok(good)} {drill.title:<28} exit {int(result.exit_code)} "
                   f"(want {int(drill.expect_exit)})  {took:5.1f}s  left running: {stray}")
-            print(f"      {DIM}{said}{RESET}")
+            if said:
+                print(f"      {DIM}{said}{RESET}")
+            if problem:
+                print(f"      {RED}{problem}{RESET}")
+            elif drill.verify and result.report is not None:
+                bad = [c for c in result.report.checks if c.status == "fail"]
+                skipped = sum(1 for c in result.report.checks if c.status == "skip")
+                for c in bad:
+                    print(f"      {DIM}{c.check} [{c.contract}]: expected {c.expected!r}, got {c.actual!r}{RESET}")
+                if skipped:
+                    print(f"      {DIM}{skipped} later checks skipped: driver not running{RESET}")
     return all_good
 
 

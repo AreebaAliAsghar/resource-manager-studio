@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from resmgr_studio.generator import generate, write_project
-from resmgr_studio.generator.checks import plan_checks
+from resmgr_studio.generator.checks import GROUPS, plan_checks
 from resmgr_studio.generator.context import build_context
 from resmgr_studio.spec import load_spec, validate_data
 from resmgr_studio.verify import CheckResult, parse_line, parse_output
@@ -30,7 +30,7 @@ STUBS = Path(__file__).parent / "qnx_stubs"
 EMULATOR = Path(__file__).parent / "qnx_emulator" / "emulator.c"
 GCC = shutil.which("gcc")
 WRAP = "-Wl,--wrap=open,--wrap=read,--wrap=write,--wrap=close,--wrap=stat"
-CFLAGS = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O0", "-pthread", f"-I{STUBS}"]
+CFLAGS = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O0", "-pthread", f"-I{STUBS}", "-DRESMGR_EMULATOR"]
 
 needs_gcc = pytest.mark.skipif(GCC is None, reason="gcc not installed")
 
@@ -75,7 +75,7 @@ def generated(tmp_path: Path, name: str) -> Path:
 # End to end against the emulator
 # --------------------------------------------------------------------------
 
-EXPECTED_COUNTS = {"thermo": 12, "doorlock": 11, "led": 17}
+EXPECTED_COUNTS = {"thermo": 24, "doorlock": 18, "led": 29}
 
 
 @needs_gcc
@@ -110,8 +110,24 @@ SABOTAGE = [
     ("doorlock", ("state.lock_state = DOORLOCK_LOCK_STATE_LOCKED;", "state.lock_state = DOORLOCK_LOCK_STATE_UNLOCKED;"),
      "devctl_action_LOCK"),
     ("led", ("if (value >= LED_MODE_COUNT) {", "if (value > 99) {"), "devctl_set_SET_MODE_invalid"),
-    ("led", ("    default:\n        return ENOTTY;", "    default:\n        return EOK;"), "devctl_unknown"),
+    ("led", ("    default:\n        return ENOTTY;", "    default:\n        return EOK;"), "robust_unknown_1"),
+    # Contract ranges (spec §4.1): an off-by-one bound is caught at the edge.
+    ("thermo", ("n > THERMO_TEMPERATURE_MAX", "n > THERMO_TEMPERATURE_MAX + 1"), "write_above_max"),
+    ("thermo", ("value < THERMO_THRESHOLD_MIN", "value < THERMO_THRESHOLD_MIN - 1"),
+     "devctl_set_SET_THRESHOLD_below_min"),
 ]
+
+
+@needs_gcc
+def test_failed_range_check_does_not_cascade(tmp_path: Path) -> None:
+    """A wrongly accepted value is put back, so only the range check itself fails."""
+    name = "thermo"
+    sabotage = ("n > THERMO_TEMPERATURE_MAX", "n > THERMO_TEMPERATURE_MAX + 1")
+    report = parse_output(build_and_run(generated(tmp_path, name), name, sabotage).stdout.splitlines())
+    assert [c.check for c in report.failures] == ["write_above_max"]
+    bad = report.failures[0]
+    assert bad.expected == "EINVAL; 125" and bad.actual == "EOK; 126"
+    assert bad.contract == "state[0].max" and bad.group == "range"
 
 
 @needs_gcc
@@ -139,18 +155,58 @@ def test_thermo_check_plan() -> None:
         "path_exists", "open_rdwr", "read_initial", "read_eof",
         "write_valid_1", "write_valid_2", "write_valid_3", "write_invalid",
         "devctl_get_GET_TEMPERATURE", "devctl_set_SET_THRESHOLD", "devctl_get_GET_THRESHOLD",
-        "devctl_unknown",
+        "write_below_min", "write_above_max",
+        "devctl_set_SET_THRESHOLD_below_min", "devctl_set_SET_THRESHOLD_above_max",
+        "robust_oversized_write",
+        "robust_short_GET_TEMPERATURE", "robust_short_SET_THRESHOLD", "robust_short_GET_THRESHOLD",
+        "robust_unknown_1", "robust_unknown_2", "robust_unknown_3",
+        "robust_readonly_SET_THRESHOLD", "robust_concurrent",
     ]
+
+
+def test_every_check_names_a_group_and_contract_term() -> None:
+    for name in ("thermo", "doorlock", "led"):
+        for c in plan_checks(build_context(load_spec(EXAMPLES / f"{name}.yaml"))):
+            assert c.group in GROUPS, c.name
+            assert c.contract, c.name
 
 
 def test_expected_values_follow_state() -> None:
     d = build_context(load_spec(EXAMPLES / "thermo.yaml"))
     checks = {c.name: c for c in plan_checks(d)}
     assert checks["read_initial"].expected == "22\n"
-    assert checks["write_valid_3"].expected == "1234\n"
-    assert checks["write_invalid"].expected == "1234\n"  # unchanged after a rejected write
-    assert checks["devctl_get_GET_TEMPERATURE"].expected == "1234"
+    # Ranged numbers are written at the minimum, in between, and the maximum, ending on the maximum.
+    assert [checks[f"write_valid_{i}"].write_text for i in (1, 2, 3)] == ["-40\n", "0\n", "125\n"]
+    assert checks["write_invalid"].expected == "125\n"  # unchanged after a rejected write
+    assert checks["devctl_get_GET_TEMPERATURE"].expected == "125"
+    assert checks["devctl_get_GET_THRESHOLD"].expected == "125"
+    # Range checks sit just outside each bound and expect the state to stay put.
+    assert checks["write_above_max"].write_text == "126\n"
+    assert checks["write_below_min"].write_text == "-41\n"
+    assert checks["write_above_max"].verify.expected == "125"
+    assert checks["devctl_set_SET_THRESHOLD_below_min"].payload_lines == ["int32_t v = -41;"]
+    assert checks["devctl_set_SET_THRESHOLD_above_max"].contract == "state[1].max"
+    assert checks["robust_concurrent"].clients == 8
+
+
+def test_unranged_numbers_keep_the_old_samples() -> None:
+    spec = load_spec(EXAMPLES / "thermo.yaml")
+    data = spec.model_dump(mode="json")
+    for f in data["state"]:
+        f["min"] = f["max"] = None
+    checks = {c.name: c for c in plan_checks(build_context(validate_data(data)))}
+    assert [checks[f"write_valid_{i}"].write_text for i in (1, 2, 3)] == ["0\n", "-5\n", "1234\n"]
     assert checks["devctl_get_GET_THRESHOLD"].expected == "4242"
+    assert not any(c.group == "range" for c in checks.values())
+
+
+def test_robustness_can_be_switched_off() -> None:
+    spec = load_spec(EXAMPLES / "thermo.yaml")
+    data = spec.model_dump(mode="json")
+    data["robustness"] = {"oversized_write": False, "short_payloads": False, "unknown_commands": 0,
+                          "write_access": False, "concurrent_clients": 0}
+    checks = plan_checks(build_context(validate_data(data)))
+    assert not any(c.group == "robustness" for c in checks)
 
 
 def test_read_only_device_gets_erofs_check() -> None:

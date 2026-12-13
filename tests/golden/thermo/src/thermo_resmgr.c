@@ -136,6 +136,9 @@ static int store_written_value(char *text)
     if (*value == '\0' || *end != '\0' || errno != 0 || n < INT32_MIN || n > INT32_MAX) {
         return EINVAL;
     }
+    if (n < THERMO_TEMPERATURE_MIN || n > THERMO_TEMPERATURE_MAX) {
+        return EINVAL; /* outside the range the contract allows */
+    }
     state.temperature = (int32_t)n;
     return EOK;
 }
@@ -294,6 +297,10 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             return EINVAL;
         }
         memcpy(&value, _IO_INPUT_PAYLOAD(msg), sizeof value);
+        if (value < THERMO_THRESHOLD_MIN || value > THERMO_THRESHOLD_MAX) {
+            log_msg("rejected SET_THRESHOLD: %" PRId32 " is outside the allowed range", value);
+            return EINVAL;
+        }
         state.threshold = value;
         log_msg("SET_THRESHOLD: threshold = %" PRId32 "", state.threshold);
         return reply_with(ctp, msg, NULL, 0);

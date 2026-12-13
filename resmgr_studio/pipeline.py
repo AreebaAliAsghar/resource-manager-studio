@@ -30,6 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from resmgr_studio.contract import Promise, coverage, coverage_summary, line_for, term_lines, with_lines
 from resmgr_studio.exit_codes import ExitCode
 from resmgr_studio.generator import generate, write_project
 from resmgr_studio.spec import DeviceSpec, SpecError, load_spec
@@ -58,6 +59,8 @@ PLANS: dict[str, tuple[str, ...]] = {
 RUN_HISTORY = 20
 BUILD_TIMEOUT_S = 300
 LOCK_WAIT_S = 300.0
+# How the test client marks the check during which the driver stopped running (spec §4.4).
+DRIVER_STOPPED = "the driver stopped running during this check"
 
 
 # --------------------------------------------------------------------------
@@ -144,6 +147,7 @@ class PipelineResult:
     duration_ms: float = 0.0
     project_dir: str | None = None
     report_path: str | None = None
+    coverage: list[Promise] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -174,6 +178,8 @@ class PipelineResult:
             "driver_log": self.driver_log,
             "driver_exit": self.driver_exit,
             "project_dir": self.project_dir,
+            "coverage": [p.to_dict() for p in self.coverage],
+            "coverage_summary": coverage_summary(self.coverage) if self.coverage else None,
         }
 
 
@@ -288,6 +294,7 @@ class Pipeline:
         self._runner: TargetRunner | None = None
         self._driver_may_run = False
         self._watchdog_stopped_driver = False
+        self._spec_text_cache: str | None = None
 
     # -- events ---------------------------------------------------------------
 
@@ -375,11 +382,18 @@ class Pipeline:
             res.error, res.hint = failure.message, failure.hint or None
         elif res.report is not None and not res.report.ok:
             res.result, res.exit_code = "fail", ExitCode.TESTS_FAILED
+            fatal = next((c for c in res.report.checks if c.detail.startswith(DRIVER_STOPPED)), None)
+            if fatal is not None:
+                how = res.driver_exit or "stopped running"
+                res.error = f"{fatal.check}: the driver {how} while handling this request."
         elif res.driver_exit is not None:
             res.result, res.exit_code = "fail", ExitCode.TESTS_FAILED
             res.error = f"The driver {res.driver_exit} before it was stopped."
         else:
             res.result, res.exit_code = "pass", ExitCode.OK
+
+        if self.spec is not None and res.report is not None:
+            res.coverage = coverage(self.spec, self._spec_text(), res.report.checks)
 
         res.duration_ms = round((time.monotonic() - began) * 1000, 1)
         if "report" in self.plan:
@@ -442,6 +456,14 @@ class Pipeline:
                 self.result.failed_stage = self.result.failed_stage or record.stage
                 self.emit(record.stage, "failed", message=err.message, hint=err.hint or None)
                 return
+
+    def _spec_text(self) -> str:
+        if self._spec_text_cache is None:
+            try:
+                self._spec_text_cache = self.spec_path.read_text(encoding="utf-8")
+            except OSError:
+                self._spec_text_cache = ""
+        return self._spec_text_cache
 
     # -- the stages -----------------------------------------------------------
 
@@ -511,12 +533,17 @@ class Pipeline:
         assert self.spec is not None
         runner = self._runner_for_target()
 
+        lines = term_lines(self._spec_text())
+
         def on_check(check: CheckResult) -> None:
             self.emit("test", "check", check={
                 "check": check.check, "status": check.status, "expected": check.expected,
-                "actual": check.actual, "detail": check.detail, "ms": check.ms})
+                "actual": check.actual, "detail": check.detail, "ms": check.ms,
+                "group": check.group, "contract": check.contract,
+                "contract_line": line_for(check.contract, lines) if check.contract else None})
 
         run = runner.test(self.spec.name, on_check)
+        run.report.checks = with_lines(run.report.checks, self._spec_text())
         self.result.report = run.report
         r = run.report
         total = len(r.checks)

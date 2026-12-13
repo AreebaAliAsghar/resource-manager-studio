@@ -206,3 +206,60 @@ def test_parse_format_segments() -> None:
 def test_parse_format_rejects(bad: str) -> None:
     with pytest.raises(FormatError):
         parse_format(bad)
+
+
+# --------------------------------------------------------------------------
+# Contract terms: ranges and robustness (spec revision 2)
+# --------------------------------------------------------------------------
+
+
+def test_robustness_defaults() -> None:
+    data = thermo()
+    del data["robustness"]
+    r = validate_data(data).robustness
+    assert (r.oversized_write, r.short_payloads, r.unknown_commands, r.write_access, r.concurrent_clients) == (
+        True, True, 3, True, 4)
+
+
+def test_thermo_ranges_are_loaded() -> None:
+    spec = load_spec(EXAMPLES / "thermo.yaml")
+    assert (spec.state[0].min, spec.state[0].max) == (-40, 125)
+    assert spec.robustness.concurrent_clients == 8
+
+
+@pytest.mark.parametrize("change,path,text", [
+    (lambda d: d["state"][0].update(min=200), "state[0].min", "greater than max"),
+    (lambda d: d["state"][0].update(initial=126), "state[0].initial", "above this field's max"),
+    (lambda d: d["state"][0].update(initial=-41), "state[0].initial", "below this field's min"),
+    (lambda d: d["state"][0].update(max=2**31), "state[0].max", "does not fit in int32"),
+    (lambda d: d["state"][0].update(type="uint32", min=-1, initial=0), "state[0].min", "does not fit in uint32"),
+    (lambda d: d["robustness"].update(concurrent_clients=17), "robustness.concurrent_clients", "0 to 16"),
+    (lambda d: d["robustness"].update(unknown_commands=4), "robustness.unknown_commands", "0 to 3"),
+])
+def test_bad_contract_terms_are_rejected(change: Callable[[dict[str, Any]], None], path: str, text: str) -> None:
+    data = thermo()
+    change(data)
+    found = issues_for(data)
+    assert any(p == path and text in m for p, m in found), found
+
+
+def test_range_on_non_number_is_rejected() -> None:
+    data = led()
+    power = next(f for f in data["state"] if f["type"] == "bool")
+    power["min"] = 0
+    found = issues_for(data)
+    assert any(p.endswith(".min") and "only used by int32 and uint32" in m for p, m in found), found
+
+
+def test_action_value_must_respect_range() -> None:
+    data = thermo()
+    data["commands"].append({"name": "OVERHEAT", "kind": "action", "field": "temperature", "value": 500})
+    found = issues_for(data)
+    assert any("above this field's max" in m for _, m in found), found
+
+
+def test_unknown_robustness_key_is_rejected() -> None:
+    data = thermo()
+    data["robustness"]["fuzz_everything"] = True
+    found = issues_for(data)
+    assert any(p == "robustness.fuzz_everything" for p, _ in found), found

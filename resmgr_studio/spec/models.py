@@ -55,10 +55,22 @@ class StateField(_Strict):
         default=None,
         description="Maximum length in characters (string only), 1–128. Default 32.",
     )
+    min: int | None = Field(
+        default=None,
+        description="Smallest allowed value, inclusive (int32/uint32 only). Values below it are rejected with EINVAL.",
+    )
+    max: int | None = Field(
+        default=None,
+        description="Largest allowed value, inclusive (int32/uint32 only). Values above it are rejected with EINVAL.",
+    )
 
     @property
     def effective_max_length(self) -> int:
         return self.max_length if self.max_length is not None else DEFAULT_STRING_LENGTH
+
+    @property
+    def has_range(self) -> bool:
+        return self.min is not None or self.max is not None
 
 
 class ReadSpec(_Strict):
@@ -96,6 +108,26 @@ class Command(_Strict):
     )
 
 
+class Robustness(_Strict):
+    """Promises about how the driver handles bad or heavy use (spec §2.4). All are on by default."""
+
+    oversized_write: bool = Field(
+        default=True, description="A write() larger than 256 bytes fails with EINVAL and leaves the state unchanged.",
+    )
+    short_payloads: bool = Field(
+        default=True, description="A get or set command with a payload one byte too small fails with EINVAL.",
+    )
+    unknown_commands: int = Field(
+        default=3, description="How many unknown command codes to try (0–3); each must fail with ENOTTY.",
+    )
+    write_access: bool = Field(
+        default=True, description="set and action commands on a read-only descriptor fail with EBADF.",
+    )
+    concurrent_clients: int = Field(
+        default=4, description="Client processes reading at the same time (0 to switch off, up to 16).",
+    )
+
+
 class DeviceSpec(_Strict):
     """A complete device specification."""
 
@@ -120,6 +152,10 @@ class DeviceSpec(_Strict):
         description="Omit (or leave `target` empty) for a read-only device.",
     )
     commands: list[Command] = Field(default_factory=list, description="devctl() commands: 0–16.")
+    robustness: Robustness = Field(
+        default_factory=Robustness,
+        description="How the driver must handle bad or heavy use. Every promise is on by default.",
+    )
 
     # Convenience helpers used by validation and code generation.
 

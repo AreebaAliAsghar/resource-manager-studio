@@ -17,6 +17,14 @@
 #include <stdint.h>
 
 #define {{ d.upper }}_PATH "{{ d.spec.path }}"
+{% if d.ranged_fields %}
+
+/* Allowed ranges, inclusive. A write() or set command outside them fails with EINVAL. */
+{% for f in d.ranged_fields %}
+#define {{ f.min_macro }} {{ f.min_c }}
+#define {{ f.max_macro }} {{ f.max_c }}
+{% endfor %}
+{% endif %}
 {% for f in d.enum_fields %}
 
 /* Values of the "{{ f.name }}" field. devctl() carries them as uint32_t. */

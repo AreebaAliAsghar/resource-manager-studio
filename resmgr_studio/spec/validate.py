@@ -37,6 +37,7 @@ from resmgr_studio.spec.models import (
     Command,
     DeviceSpec,
     ReadSpec,
+    Robustness,
     StateField,
     WriteSpec,
 )
@@ -194,7 +195,11 @@ _MODEL_AT: dict[str, type[BaseModel]] = {
     "read": ReadSpec,
     "write": WriteSpec,
     "commands": Command,
+    "robustness": Robustness,
 }
+
+MAX_UNKNOWN_COMMANDS = 3
+MAX_CONCURRENT_CLIENTS = 16
 
 
 def _format_loc(loc: tuple[Any, ...]) -> str:
@@ -249,9 +254,13 @@ def check_value(field: StateField, value: Any) -> str | None:
     if t in ("int32", "uint32"):
         if isinstance(value, bool) or not isinstance(value, int):
             return f"expected a whole number for {t} field '{field.name}', got {value!r}"
-        lo, hi = (INT32_MIN, INT32_MAX) if t == "int32" else (0, UINT32_MAX)
+        lo, hi = type_limits(t)
         if not lo <= value <= hi:
             return f"{value} is out of range for {t} ({lo} to {hi})"
+        if field.min is not None and isinstance(field.min, int) and value < field.min:
+            return f"{value} is below this field's min ({field.min})"
+        if field.max is not None and isinstance(field.max, int) and value > field.max:
+            return f"{value} is above this field's max ({field.max})"
     elif t == "bool":
         if not isinstance(value, bool):
             return f"expected true or false for bool field '{field.name}', got {value!r}"
@@ -268,6 +277,53 @@ def check_value(field: StateField, value: Any) -> str | None:
         if any(not 32 <= ord(c) < 127 for c in value):
             return "text may only contain printable ASCII characters (no newlines or tabs)"
     return None
+
+
+def type_limits(t: str) -> tuple[int, int]:
+    """The smallest and largest value a numeric type can hold."""
+    return (INT32_MIN, INT32_MAX) if t == "int32" else (0, UINT32_MAX)
+
+
+def value_range(field: StateField) -> tuple[int, int]:
+    """The allowed range of a numeric field: its min/max, or the type's limits."""
+    lo, hi = type_limits(field.type)
+    return (field.min if field.min is not None else lo, field.max if field.max is not None else hi)
+
+
+def _check_range(p: str, f: StateField, add) -> bool:  # noqa: ANN001
+    """Check min/max on one field. Returns False if they are unusable."""
+    ok = True
+    if f.type not in ("int32", "uint32"):
+        for key in ("min", "max"):
+            if getattr(f, key) is not None:
+                add(f"{p}.{key}", f"'{key}' is only used by int32 and uint32 fields")
+                ok = False
+        return ok
+    lo, hi = type_limits(f.type)
+    for key in ("min", "max"):
+        v = getattr(f, key)
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, int):
+            add(f"{p}.{key}", f"expected a whole number, got {v!r}")
+            ok = False
+        elif not lo <= v <= hi:
+            add(f"{p}.{key}", f"{v} does not fit in {f.type} ({lo} to {hi})")
+            ok = False
+    if ok and f.min is not None and f.max is not None and f.min > f.max:
+        add(f"{p}.min", f"min ({f.min}) is greater than max ({f.max})")
+        ok = False
+    return ok
+
+
+def _check_robustness(r: Robustness, add) -> None:  # noqa: ANN001
+    for key in ("oversized_write", "short_payloads", "write_access"):
+        if not isinstance(getattr(r, key), bool):
+            add(f"robustness.{key}", "use true or false")
+    if isinstance(r.unknown_commands, bool) or not 0 <= r.unknown_commands <= MAX_UNKNOWN_COMMANDS:
+        add("robustness.unknown_commands", f"use a number from 0 to {MAX_UNKNOWN_COMMANDS} (0 switches it off)")
+    if isinstance(r.concurrent_clients, bool) or not 0 <= r.concurrent_clients <= MAX_CONCURRENT_CLIENTS:
+        add("robustness.concurrent_clients", f"use a number from 0 to {MAX_CONCURRENT_CLIENTS} (0 switches it off)")
 
 
 def worst_case_width(field: StateField) -> int:
@@ -348,6 +404,9 @@ def check_rules(spec: DeviceSpec) -> list[SpecIssue]:
         elif f.max_length is not None:
             add(f"{p}.max_length", "'max_length' is only used by string fields")
 
+        if not _check_range(p, f, add):
+            continue
+
         msg = check_value(f, f.initial)
         if msg:
             add(f"{p}.initial", msg)
@@ -411,5 +470,8 @@ def check_rules(spec: DeviceSpec) -> list[SpecIssue]:
                     add(f"{p}.value", msg)
         elif c.value is not None and c.kind in COMMAND_KINDS:
             add(f"{p}.value", f"'value' is only used by action commands, not '{c.kind}'")
+
+    # --- robustness -----------------------------------------------------
+    _check_robustness(spec.robustness, add)
 
     return issues

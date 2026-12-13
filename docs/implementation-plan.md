@@ -178,6 +178,8 @@ Done together, because it involves the installed SDP:
 
 **Done when:** all three examples pass every extended check on QNX 8.0, the reliability script still passes, and a sabotaged generated driver shows the failed contract line.
 
+**Status: done (14 Dec 2026).** On QNX 8.0: thermo 24/24, doorlock 18/18, led 29/29, and every contract promise is verified. The reliability script passes, with two new drills: an off-by-one range bug (only `write_above_max` fails, `EINVAL; 125` → `EOK; 126`), and a crash on a short payload (the check that caused it fails; the 6 checks after it are skipped). A driver that dies mid-request gives the client `ESRCH`.
+
 ---
 
 ## Step 12: Checking hand-written drivers
@@ -259,4 +261,4 @@ If we fall behind, the order of priority is:
 
 ## Next action
 
-Steps 1–10 are complete, and spec revision 2 is awaiting review. Once it is approved, begin **Step 11: Contract terms and contract-aware checks**, then stop at its approval gate.
+Steps 1–11 are complete. Once Step 11 is approved, begin **Step 12: Checking hand-written drivers**, then stop at its approval gate.

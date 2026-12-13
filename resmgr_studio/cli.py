@@ -207,9 +207,10 @@ def _duration(ms: float | None) -> str:
 class PipelinePrinter:
     """Prints pipeline events as they happen."""
 
-    def __init__(self, out: Console, verbose: bool = False) -> None:
+    def __init__(self, out: Console, verbose: bool = False, spec_path: Path | None = None) -> None:
         self.out = out
         self.verbose = verbose
+        self.spec_path = spec_path
         self.build_lines: list[str] = []
 
     def __call__(self, event) -> None:  # event: resmgr_studio.pipeline.Event
@@ -226,12 +227,19 @@ class PipelinePrinter:
             c = event.check or {}
             if c.get("status") == "pass":
                 p(f"      [green]✓[/green] {c.get('check')}", highlight=False)
+            elif c.get("status") == "skip":
+                p(f"      [yellow]–[/yellow] {c.get('check')} [dim]skipped: {_escape(c.get('detail') or '')}[/dim]",
+                  highlight=False, soft_wrap=True)
             else:
-                mark = "[red]✗[/red]" if c.get("status") == "fail" else "[yellow]–[/yellow]"
-                p(f"      {mark} [bold]{c.get('check')}[/bold]: expected {c.get('expected')!r}, "
+                p(f"      [red]✗[/red] [bold]{c.get('check')}[/bold]: expected {c.get('expected')!r}, "
                   f"got {c.get('actual')!r}", highlight=False, soft_wrap=True)
                 if c.get("detail"):
                     p(f"          [dim]{_escape(c.get('detail'))}[/dim]", highlight=False, soft_wrap=True)
+                if c.get("contract"):
+                    spec = self.spec_path or "spec"
+                    where = f"{spec}:{c['contract_line']}" if c.get("contract_line") else str(spec)
+                    p(f"          [dim]contract: {c['contract']} ({_escape(where)})[/dim]",
+                      highlight=False, soft_wrap=True)
         elif event.status == "passed":
             p(f"  [green]✓[/green] {stage} {_escape(event.message):<52} [dim]{_duration(event.duration_ms)}[/dim]",
               highlight=False, soft_wrap=True)
@@ -282,6 +290,16 @@ def _print_outcome(out: Console, result, verbose: bool) -> None:  # result: Pipe
         out.print(f"[bold red]ERROR[/bold red] [bold]{name}[/bold]: stopped at [bold]{result.failed_stage}[/bold] "
                   f"({took})", highlight=False)
 
+    summary = result.to_dict().get("coverage_summary")
+    if summary:
+        parts = [f"{summary['verified']} verified"]
+        for key, words in (("failed", "broken"), ("skipped", "not reached"), ("not_verified", "not verifiable"),
+                           ("off", "switched off")):
+            if summary.get(key):
+                parts.append(f"{summary[key]} {words}")
+        total = sum(summary.values())
+        out.print(f"  [dim]Contract: {total} promises — {', '.join(parts)}[/dim]", highlight=False)
+
     show_log = result.driver_log.strip() and (verbose or result.result != "pass")
     if show_log:
         out.print("[dim]Driver log:[/dim]")
@@ -298,7 +316,7 @@ def _run_pipeline_command(command: str, spec_path: Path, output: Path, config: O
     listeners = []
     if not json_output:
         console.print(f"[bold]resmgr {command}[/bold] {spec_path}", highlight=False)
-        listeners.append(PipelinePrinter(console, verbose))
+        listeners.append(PipelinePrinter(console, verbose, spec_path))
     result = Pipeline(spec_path, command, output_dir=output, target_config_path=config, listeners=listeners).run()
     if json_output:
         print(json.dumps(result.to_dict(), indent=2))

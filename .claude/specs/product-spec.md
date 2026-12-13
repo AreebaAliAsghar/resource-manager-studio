@@ -270,7 +270,7 @@ The verification client is generated **from the contract only**. It never looks 
 | `devctl_set_<CMD>_invalid` | devctl | `commands[i]` | A value invalid for the type (bool, enum or string) is rejected with `EINVAL` |
 | `devctl_action_<CMD>` | devctl | `commands[i]` | The field changes to the configured value |
 
-**Sample values** are chosen automatically for each type: for numbers, the minimum, the maximum and one value in between (for example `-40`, `125` and `0`); for `enum`, every value; for `bool`, both values; for `string`, a short and a maximum-length value.
+**Sample values** are chosen automatically for each type: for a number with a declared range, the minimum, one value in between, and the maximum, in that order (for example `-40`, `0` and `125`), so the field ends on its maximum and the range checks start from a known edge; for a number without a range, `0`, `-5` (`7` for `uint32`) and `1234`; for `enum`, every value; for `bool`, both values; for `string`, a short and a maximum-length value.
 
 ### 4.2 Range and robustness checks
 
@@ -642,7 +642,7 @@ If the plan slips, the order of priority is:
 
 ### Still open
 
-5. **Client error when a driver dies mid-request.** We expect `ESRCH` or `EBADF`. We will confirm the exact code on QNX 8.0 when implementing §4.4, the same way `ENOTTY` was confirmed.
+5. **Client error when a driver dies mid-request.** *Answered on 14 Dec 2026 on QNX 8.0:* the `devctl()` in flight when the driver crashes returns `ESRCH`, and later calls on the same descriptor return `EBADF`. The client does not rely on either code: it decides the driver has stopped when the device path is gone (`stat()` fails), which works for every kind of request.
 6. **Hackathon rules:** confirm the exact submission requirements on the official Devpost rules page (video length, licence, eligibility of the tutorial).
 
 ---

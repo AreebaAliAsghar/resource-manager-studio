@@ -134,8 +134,30 @@ def test_int32_minimum_initialiser() -> None:
     spec, _ = example("thermo")
     data = spec.model_dump(mode="json")
     data["state"][0]["initial"] = -(2**31)
+    data["state"][0]["min"] = None
     d = build_context(validate_data(data))
     assert d.fields[0].initial_c == "(-2147483647 - 1)"
+
+
+def test_range_constants_and_checks() -> None:
+    spec, text = example("thermo")
+    files = generate(spec, text)
+    header, driver = files["src/thermo_devctl.h"], files["src/thermo_resmgr.c"]
+    assert "#define THERMO_TEMPERATURE_MIN (-40)" in header
+    assert "#define THERMO_THRESHOLD_MAX 125" in header
+    assert "n < THERMO_TEMPERATURE_MIN || n > THERMO_TEMPERATURE_MAX" in driver
+    assert "value < THERMO_THRESHOLD_MIN || value > THERMO_THRESHOLD_MAX" in driver
+
+
+def test_bound_equal_to_type_limit_emits_no_comparison() -> None:
+    """A uint32 min of 0 can never be broken, so no (always false) comparison is generated."""
+    spec, _ = example("led")
+    data = spec.model_dump(mode="json")
+    bright = next(f for f in data["state"] if f["name"] == "brightness")
+    bright["min"], bright["max"] = 0, 100
+    d = build_context(validate_data(data))
+    f = next(f for f in d.fields if f.name == "brightness")
+    assert f.out_of_range("n") == "n > LED_BRIGHTNESS_MAX"
 
 
 def test_generated_header_has_all_command_macros() -> None:

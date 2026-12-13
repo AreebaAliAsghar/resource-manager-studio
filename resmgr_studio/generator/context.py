@@ -11,7 +11,7 @@ from typing import Any
 
 from resmgr_studio.spec.format import Placeholder, parse_format
 from resmgr_studio.spec.models import READ_BUFFER_LIMIT, Command, DeviceSpec, StateField
-from resmgr_studio.spec.validate import INT32_MIN
+from resmgr_studio.spec.validate import INT32_MIN, type_limits, value_range
 
 WRITE_LIMIT = 256
 DCMD_BASE = 0x01
@@ -51,10 +51,31 @@ class FieldCtx:
     enum_count: str = ""  # macro holding the number of enum values
     enum_constants: list[tuple[str, str]] = field(default_factory=list)  # (CONSTANT, "text")
     text_type: str = ""  # struct wrapper for string payloads
+    # Declared range (int32/uint32 only). The macros are always defined for a
+    # ranged field; the C comparisons are only emitted for a bound that is
+    # tighter than the type itself, so no "comparison is always false" warnings.
+    has_range: bool = False
+    min_value: int = 0
+    max_value: int = 0
+    min_macro: str = ""
+    max_macro: str = ""
+    min_c: str = ""
+    max_c: str = ""
+    check_min: bool = False
+    check_max: bool = False
 
     @property
     def is_enum(self) -> bool:
         return self.type == "enum"
+
+    def out_of_range(self, var: str) -> str:
+        """C condition that is true when `var` is outside the declared range ("" if nothing to check)."""
+        parts = []
+        if self.check_min:
+            parts.append(f"{var} < {self.min_macro}")
+        if self.check_max:
+            parts.append(f"{var} > {self.max_macro}")
+        return " || ".join(parts)
 
     @property
     def log_format(self) -> str:
@@ -126,8 +147,17 @@ class DeviceCtx:
     def string_fields(self) -> list[FieldCtx]:
         return [f for f in self.fields if f.is_string]
 
+    @property
+    def ranged_fields(self) -> list[FieldCtx]:
+        return [f for f in self.fields if f.has_range]
+
 
 # --------------------------------------------------------------------------
+
+
+def _macro_value(text: str) -> str:
+    """Parenthesise a negative literal so the macro is safe in any expression."""
+    return f"({text})" if text.startswith("-") else text
 
 
 def _value_c(f: FieldCtx, value: Any) -> str:
@@ -179,6 +209,15 @@ def _field_ctx(device: str, sf: StateField) -> FieldCtx:
     else:  # pragma: no cover - validation guarantees a known type
         raise ValueError(sf.type)
     fc.initial_c = _value_c(fc, sf.initial)
+    if sf.type in ("int32", "uint32") and sf.has_range:
+        type_lo, type_hi = type_limits(sf.type)
+        lo, hi = value_range(sf)
+        fc.has_range = True
+        fc.min_value, fc.max_value = lo, hi
+        fc.min_macro = f"{base}_MIN".upper()
+        fc.max_macro = f"{base}_MAX".upper()
+        fc.min_c, fc.max_c = (_macro_value(_value_c(fc, v)) for v in (lo, hi))
+        fc.check_min, fc.check_max = lo > type_lo, hi < type_hi
     return fc
 
 

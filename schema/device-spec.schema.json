@@ -58,6 +58,44 @@
       "title": "ReadSpec",
       "type": "object"
     },
+    "Robustness": {
+      "additionalProperties": false,
+      "description": "Promises about how the driver handles bad or heavy use (spec \u00a72.4). All are on by default.",
+      "properties": {
+        "oversized_write": {
+          "default": true,
+          "description": "A write() larger than 256 bytes fails with EINVAL and leaves the state unchanged.",
+          "title": "Oversized Write",
+          "type": "boolean"
+        },
+        "short_payloads": {
+          "default": true,
+          "description": "A get or set command with a payload one byte too small fails with EINVAL.",
+          "title": "Short Payloads",
+          "type": "boolean"
+        },
+        "unknown_commands": {
+          "default": 3,
+          "description": "How many unknown command codes to try (0\u20133); each must fail with ENOTTY.",
+          "title": "Unknown Commands",
+          "type": "integer"
+        },
+        "write_access": {
+          "default": true,
+          "description": "set and action commands on a read-only descriptor fail with EBADF.",
+          "title": "Write Access",
+          "type": "boolean"
+        },
+        "concurrent_clients": {
+          "default": 4,
+          "description": "Client processes reading at the same time (0 to switch off, up to 16).",
+          "title": "Concurrent Clients",
+          "type": "integer"
+        }
+      },
+      "title": "Robustness",
+      "type": "object"
+    },
     "StateField": {
       "additionalProperties": false,
       "description": "One piece of simulated device state, such as a temperature reading.",
@@ -110,6 +148,32 @@
           "default": null,
           "description": "Maximum length in characters (string only), 1\u2013128. Default 32.",
           "title": "Max Length"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Smallest allowed value, inclusive (int32/uint32 only). Values below it are rejected with EINVAL.",
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Largest allowed value, inclusive (int32/uint32 only). Values above it are rejected with EINVAL.",
+          "title": "Max"
         }
       },
       "required": [
@@ -199,6 +263,10 @@
       },
       "title": "Commands",
       "type": "array"
+    },
+    "robustness": {
+      "$ref": "#/$defs/Robustness",
+      "description": "How the driver must handle bad or heavy use. Every promise is on by default."
     }
   },
   "required": [

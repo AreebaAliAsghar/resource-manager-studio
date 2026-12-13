@@ -24,6 +24,9 @@ class CheckResult:
     actual: str = ""
     detail: str = ""
     ms: float = 0.0
+    group: str = ""
+    contract: str = ""  # the contract term this check verifies, e.g. "state[0].max"
+    contract_line: int | None = None  # where that term is in the YAML file (filled in on the host)
 
     @property
     def passed(self) -> bool:
@@ -106,6 +109,8 @@ def parse_line(line: str) -> CheckResult | dict[str, int] | None:
             actual=str(obj.get("actual", "")),
             detail=str(obj.get("detail", "")),
             ms=float(obj.get("ms", 0.0)),
+            group=str(obj.get("group", "")),
+            contract=str(obj.get("contract", "")),
         )
     return None
 
