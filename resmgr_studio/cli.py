@@ -147,3 +147,47 @@ def validate(
         print(json.dumps({"valid": all_ok, "results": results}, indent=2))
     if not all_ok:
         raise typer.Exit(ExitCode.INVALID_SPEC)
+
+
+# --------------------------------------------------------------------------
+# resmgr generate
+# --------------------------------------------------------------------------
+
+
+def _load_or_exit(spec_path: Path) -> DeviceSpec:
+    try:
+        return load_spec(spec_path)
+    except SpecError as err:
+        n = len(err.issues)
+        err_console.print(f"[red]✗[/red] [bold]{spec_path}[/bold] — {n} problem{'s' if n != 1 else ''}")
+        for issue in err.issues:
+            where = f"[cyan]{issue.path}[/cyan]: " if issue.path else ""
+            err_console.print(f"    {where}{issue.message}", highlight=False, soft_wrap=True)
+        raise typer.Exit(ExitCode.INVALID_SPEC) from err
+
+
+@app.command()
+def generate(
+    spec_path: Annotated[Path, typer.Argument(metavar="SPEC", help="The device spec to generate from.")],
+    output: Annotated[
+        Path, typer.Option("--output", "-o", help="Parent folder; files go into <output>/<name>/.")
+    ] = Path("build"),
+    json_output: Annotated[bool, typer.Option("--json", help="Print machine-readable results.")] = False,
+) -> None:
+    """Generate the QNX resource manager project for a spec."""
+    from resmgr_studio.generator import generate as render_project
+    from resmgr_studio.generator import write_project
+
+    spec = _load_or_exit(spec_path)
+    files = render_project(spec, spec_path.read_text(encoding="utf-8"))
+    out_dir = output / spec.name
+    write_project(files, out_dir)
+
+    if json_output:
+        print(json.dumps({"name": spec.name, "output": str(out_dir), "files": sorted(files)}, indent=2))
+        return
+    console.print(f"[green]✓[/green] Generated [bold]{spec.name}[/bold] → {out_dir}/", highlight=False)
+    for rel, content in files.items():
+        lines = content.count("\n")
+        console.print(f"    {rel:<28} {lines:>4} lines", highlight=False)
+    console.print(f"  Next: [bold]cd {out_dir} && make[/bold]  (inside the QNX environment)", highlight=False)

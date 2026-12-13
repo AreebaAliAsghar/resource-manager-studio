@@ -1,0 +1,53 @@
+# Simulated status LED. Uses every state type: bool, uint32, enum and string.
+#   cat /dev/led          -> power=false brightness=50 mode=steady label=status
+#   echo 80 > /dev/led    -> set the brightness
+#   devctl commands switch it on and off, change the mode and set a label.
+
+name: led
+description: Simulated status LED with power, brightness, blink modes and a label.
+path: /dev/led
+permissions: "0666"
+
+state:
+  - name: power
+    type: bool
+    initial: false
+  - name: brightness
+    type: uint32
+    initial: 50
+  - name: mode
+    type: enum
+    values: [steady, blink, pulse]
+    initial: steady
+  - name: label
+    type: string
+    max_length: 24
+    initial: status
+
+read:
+  format: "power={power} brightness={brightness} mode={mode} label={label}\n"
+
+write:
+  target: brightness
+
+commands:
+  - name: TURN_ON
+    kind: action
+    field: power
+    value: true
+  - name: TURN_OFF
+    kind: action
+    field: power
+    value: false
+  - name: SET_MODE
+    kind: set
+    field: mode
+  - name: GET_MODE
+    kind: get
+    field: mode
+  - name: SET_LABEL
+    kind: set
+    field: label
+  - name: GET_LABEL
+    kind: get
+    field: label
