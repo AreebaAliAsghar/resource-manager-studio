@@ -160,6 +160,8 @@ flowchart LR
     P --> UI["Dashboard<br/>(FastAPI + SSE, React)"]
 ```
 
+The same diagram is also available as an image: [`docs/images/architecture.png`](docs/images/architecture.png).
+
 [`docs/architecture.md`](docs/architecture.md) describes each part, the contract language and the design choices.
 
 ## Limits
