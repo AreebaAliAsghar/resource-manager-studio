@@ -7,6 +7,7 @@ import { SpecPanel } from "./components/SpecPanel";
 import { CodePreview } from "./components/CodePreview";
 import { MyDriver } from "./components/MyDriver";
 import { RunPanel } from "./components/RunPanel";
+import { ResizableColumns } from "./components/ResizableColumns";
 
 const SAVED_SPEC = "resmgr-studio.spec";
 const SAVED_TEMPLATE = "resmgr-studio.template";
@@ -109,7 +110,7 @@ export function App() {
         checking={target.checking}
         onRefresh={() => target.refresh(true)}
       />
-      <main className="columns">
+      <ResizableColumns>
         <SpecPanel yaml={yaml} onChange={setYaml} check={check} focus={focus} />
         {mode === "generated" ? (
           <CodePreview check={check} toggle={toggle} />
@@ -119,7 +120,7 @@ export function App() {
         )}
         <RunPanel view={run.view} blockedReason={blockedReason} onRun={start} mode={mode} yaml={yaml}
           onReveal={reveal} compare={lastRuns} />
-      </main>
+      </ResizableColumns>
     </div>
   );
 }

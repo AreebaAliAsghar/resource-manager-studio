@@ -40,8 +40,52 @@ body {
 
 .columns {
   display: grid;
-  grid-template-columns: minmax(440px, 30fr) minmax(480px, 40fr) minmax(460px, 30fr);
+  grid-template-columns: var(--column-tracks, minmax(0, 30fr) 7px minmax(0, 40fr) 7px minmax(0, 30fr));
   min-height: 0;
+}
+
+/* Draggable divider between two columns. */
+.col-divider {
+  position: relative;
+  cursor: col-resize;
+  background: #12151d;
+  touch-action: none;
+  outline: none;
+}
+
+.col-divider::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: #232838;
+  transition: background 120ms, width 120ms, left 120ms;
+}
+
+.col-divider:hover::after,
+.col-divider:focus-visible::after,
+.col-divider.active::after {
+  left: 2px;
+  width: 3px;
+  background: #20c997;
+}
+
+.columns.is-dragging,
+.columns.is-dragging * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+.header-tagline {
+  white-space: nowrap;
+}
+
+.template-select {
+  width: 240px;
+  flex-shrink: 1;
+  min-width: 170px;
 }
 
 .column {
@@ -49,11 +93,6 @@ body {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  border-right: 1px solid #232838;
-}
-
-.column:last-child {
-  border-right: none;
 }
 
 .column-head {
@@ -334,4 +373,45 @@ body {
   background: #fa5252;
   width: 4px !important;
   margin-left: 3px;
+}
+
+/* Laptops: keep the header on one line and tighten the column headers. */
+@media (max-width: 1280px) {
+  .header-tagline {
+    display: none;
+  }
+  .header {
+    gap: 12px;
+    padding: 0 14px;
+  }
+  .column-head {
+    padding: 8px 12px;
+  }
+}
+
+/* Small windows or a high zoom level: stack the columns and let the page scroll. */
+@media (max-width: 1239px) {
+  body {
+    overflow: auto;
+  }
+  .app {
+    height: auto;
+    min-height: 100vh;
+  }
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  .col-divider {
+    display: none;
+  }
+  .column {
+    height: 85vh;
+    min-height: 520px;
+    border-bottom: 1px solid #232838;
+  }
 }

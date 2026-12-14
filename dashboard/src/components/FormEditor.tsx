@@ -81,9 +81,9 @@ export function FormEditor({ yaml, data, onChange }: Props) {
           {state.map((field, i) => (
             <div className="item-card" key={i}>
               <Group gap="xs" align="flex-end" wrap="nowrap">
-                <TextInput label="Field" size="xs" flex={1} value={field.name ?? ""} classNames={{ input: "mono" }}
+                <TextInput label="Field" size="xs" flex={1} miw={110} value={field.name ?? ""} classNames={{ input: "mono" }}
                   onChange={(e) => renameField(i, field.name, e.currentTarget.value)} />
-                <Select label="Type" size="xs" w={100} data={[...STATE_TYPES]} value={field.type ?? null} allowDeselect={false}
+                <Select label="Type" size="xs" w={92} data={[...STATE_TYPES]} value={field.type ?? null} allowDeselect={false}
                   onChange={(v) => v && changeType(i, field, v)} />
                 <InitialInput field={field} onChange={(v) => set(["state", i, "initial"], v)} />
                 <Remove label="Remove field" onClick={() => onChange(removeItem(yaml, ["state", i]))} disabled={state.length <= 1} />
@@ -246,7 +246,7 @@ function ValueInput({ type, values, value, onChange, label, w = 130 }: {
 }
 
 function InitialInput({ field, onChange }: { field: StateFieldData; onChange: (v: unknown) => void }) {
-  return <ValueInput label="Initial" type={field.type} values={field.values} value={field.initial} onChange={onChange} />;
+  return <ValueInput label="Initial" w={104} type={field.type} values={field.values} value={field.initial} onChange={onChange} />;
 }
 
 function CommandRow({ cmd, fields, state, onSet, onKind, onRemove }: {

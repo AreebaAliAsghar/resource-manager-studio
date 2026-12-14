@@ -19,13 +19,12 @@ export function Header({ templates, template, onTemplate, target, serverDown, ch
         <div className="brand-mark">rm</div>
         <div>
           <Text fw={700} size="md" lh={1.1}>ResMgr Studio</Text>
-          <Text size="xs" c="dimmed" lh={1.2}>Contract testing for QNX resource managers · generated or hand-written</Text>
+          <Text size="xs" c="dimmed" lh={1.2} className="header-tagline">Contract testing for QNX resource managers · generated or hand-written</Text>
         </div>
       </Group>
 
       <Select
-        ml="xl"
-        w={240}
+        className="template-select"
         size="sm"
         placeholder="Start from a template"
         aria-label="Template"
