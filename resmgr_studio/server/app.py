@@ -211,7 +211,7 @@ def create_app(
         runs.stop()
 
     app = FastAPI(title="ResMgr Studio", version=__version__, lifespan=lifespan,
-                  description="Describe a device and get a working, tested QNX resource manager.")
+                  description="Contract testing for QNX resource managers: generate a driver from a contract, or check your own.")
     app.state.runs = runs
     app.state.target_status = target_status
     app.state.output_dir = output_dir

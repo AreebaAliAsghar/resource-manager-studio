@@ -236,6 +236,26 @@ Clicking a card's contract line opens the YAML editor with that line highlighted
 
 **Done when:** the tutorial has been followed from start to finish on a clean checkout, with every check passing.
 
+**Status: done (14 Dec 2026).**
+- The README is written for judges. It leads with the contract-testing claim, a screenshot of a violation linked to its contract line, real results on QNX 8.0, a five-step quick start, a section on how the project uses QNX, a Mermaid architecture diagram, and the limits.
+- `docs/tutorial.md` follows the §13 outline, and every output in it was copied from a real run.
+- `docs/architecture.md` covers the pipeline, how promises become checks, the test client, the runner (supervisor, watchdog), the certificate, the dashboard API and the design choices.
+- Five dashboard screenshots are in `docs/images/`.
+- The tutorial was followed word for word on a fresh clone with a fresh virtual environment, and every step behaved as written:
+  - contract validation, including the deliberate mistake
+  - generate and `make`
+  - the manual `cat`/`echo`/`pidin`/`slay` session on QNX
+  - `resmgr run` passed 24/24
+  - `resmgr contract`, and `resmgr check` passed 24/24 with the same test client binary
+  - the break-and-fix exercise: 1 failure at line 11, then a pass
+  - the `BUG_ERRNO` and `BUG_HANG` flags
+  - doorlock, led and `resmgr init`
+- No drivers were left running on the target.
+- All three Mermaid diagrams render.
+- Small fixes along the way:
+  - The CLI headline for a hang now reads "stopped answering after N passing checks".
+  - The tagline in the CLI, API, page and package metadata now describes contract testing.
+
 ---
 
 ## Step 15: Submission kit
@@ -271,4 +291,4 @@ If we fall behind, the order of priority is:
 
 ## Next action
 
-Steps 1–13 are complete. Once Step 13 is approved, begin **Step 14: Documentation and tutorial**, then stop at its approval gate.
+Steps 1–14 are complete. Once Step 14 is approved, begin **Step 15: Submission kit**, then stop at its approval gate.

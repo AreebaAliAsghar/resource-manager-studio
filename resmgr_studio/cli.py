@@ -22,7 +22,7 @@ from resmgr_studio.spec.models import NAME_PATTERN
 
 app = typer.Typer(
     name="resmgr",
-    help="Describe a device and get a working, tested QNX resource manager.",
+    help="Contract testing for QNX resource managers: generate a driver from a contract, or check your own.",
     no_args_is_help=True,
     add_completion=False,
     rich_markup_mode="rich",
@@ -50,7 +50,7 @@ def main(
         ),
     ] = None,
 ) -> None:
-    """Describe a device and get a working, tested QNX resource manager."""
+    """Contract testing for QNX resource managers: generate a driver from a contract, or check your own."""
 
 
 # --------------------------------------------------------------------------
@@ -276,7 +276,11 @@ def _print_outcome(out: Console, result, verbose: bool) -> None:  # result: Pipe
         else:
             out.print(f"[bold green]DONE[/bold green] [bold]{name}[/bold] in {took}", highlight=False)
     elif result.result == "fail":
-        if r is not None and r.checks:
+        if r is not None and r.checks and r.failed_count + r.skipped_count == 0 and result.error:
+            # Every check that ran passed, but the driver stopped answering (the watchdog fired).
+            out.print(f"[bold red]FAIL[/bold red] [bold]{name}[/bold]: stopped answering after {r.passed_count} "
+                      f"passing check{'' if r.passed_count == 1 else 's'}{where} ({took})", highlight=False)
+        elif r is not None and r.checks:
             failed = r.failed_count + r.skipped_count
             out.print(f"[bold red]FAIL[/bold red] [bold]{name}[/bold]: {failed} of {len(r.checks)} checks did not "
                       f"pass{where} ({took})", highlight=False)

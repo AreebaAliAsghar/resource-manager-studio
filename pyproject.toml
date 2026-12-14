@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "resmgr-studio"
 version = "0.1.0"
-description = "Describe a device and get a working, tested QNX resource manager in about a minute."
+description = "Contract testing for QNX resource managers: generate a driver from a contract, or check your own."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -37,7 +37,7 @@ resmgr = "resmgr_studio.cli:app"
 include = ["resmgr_studio*"]
 
 [tool.setuptools.package-data]
-resmgr_studio = ["generator/templates/*.j2", "ai/prompts/*.md", "spec/starters/*.yaml"]
+resmgr_studio = ["generator/templates/*.j2", "spec/starters/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
