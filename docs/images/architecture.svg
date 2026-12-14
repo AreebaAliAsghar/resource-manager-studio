@@ -1,0 +1,257 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f141a"/>
+      <stop offset="1" stop-color="#151b23"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#20c997"/>
+      <stop offset="1" stop-color="#0ca678"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8b98a9"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#20c997"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4dabf7"/>
+    </marker>
+    <marker id="arrowOrange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#fd7e14"/>
+    </marker>
+    <marker id="arrowRed" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#fa5252"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1600" height="900" fill="url(#bg)"/>
+
+  <!-- Header -->
+  <rect x="60" y="38" width="48" height="48" rx="12" fill="url(#teal)"/>
+  <text x="84" y="70" text-anchor="middle" font-size="20" font-weight="700" fill="#0f141a" font-family="Consolas, Menlo, monospace">rm</text>
+  <text x="124" y="62" font-size="28" font-weight="700" fill="#f1f3f5">ResMgr Studio</text>
+  <text x="124" y="86" font-size="16" fill="#9aa4b2">Contract testing for QNX resource managers: generated or hand-written</text>
+  <rect x="1352" y="44" width="188" height="36" rx="18" fill="#0b2e22" stroke="#20c997" stroke-width="1.5"/>
+  <circle cx="1374" cy="62" r="5" fill="#20c997"/>
+  <text x="1388" y="68" font-size="16" font-weight="600" fill="#63e6be">QNX 8.0 · x86_64</text>
+
+  <!-- ============ 1 CONTRACT ============ -->
+  <text x="60" y="150" font-size="14" font-weight="700" letter-spacing="2" fill="#20c997">1 · CONTRACT</text>
+  <text x="60" y="172" font-size="14" fill="#9aa4b2">What the driver promises</text>
+  <g filter="url(#shadow)">
+    <rect x="60" y="190" width="330" height="440" rx="16" fill="#1a2029" stroke="#2c3542"/>
+  </g>
+  <!-- file tab -->
+  <rect x="60" y="190" width="330" height="44" rx="16" fill="#212936"/>
+  <rect x="60" y="214" width="330" height="20" fill="#212936"/>
+  <circle cx="84" cy="212" r="5" fill="#fa5252"/><circle cx="102" cy="212" r="5" fill="#fab005"/><circle cx="120" cy="212" r="5" fill="#40c057"/>
+  <text x="142" y="217" font-size="15" fill="#c1c8d1" font-family="Consolas, Menlo, monospace">thermo.yaml</text>
+  <g font-family="Consolas, Menlo, monospace" font-size="15.5">
+    <text x="84" y="268"><tspan fill="#74c0fc">path</tspan><tspan fill="#c1c8d1">: </tspan><tspan fill="#ffd43b">/dev/thermo</tspan></text>
+    <text x="84" y="296"><tspan fill="#74c0fc">state</tspan><tspan fill="#c1c8d1">:</tspan></text>
+    <text x="100" y="322"><tspan fill="#c1c8d1">- </tspan><tspan fill="#74c0fc">name</tspan><tspan fill="#c1c8d1">: </tspan><tspan fill="#ffd43b">temperature</tspan></text>
+    <text x="116" y="348"><tspan fill="#74c0fc">initial</tspan><tspan fill="#c1c8d1">: </tspan><tspan fill="#ff8787">22</tspan></text>
+    <text x="116" y="374"><tspan fill="#74c0fc">min</tspan><tspan fill="#c1c8d1">: </tspan><tspan fill="#ff8787">-40</tspan></text>
+    <rect x="76" y="384" width="298" height="26" rx="5" fill="#3b1d22" stroke="#fa5252" stroke-opacity="0.6"/>
+    <text x="116" y="402"><tspan fill="#74c0fc">max</tspan><tspan fill="#c1c8d1">: </tspan><tspan fill="#ff8787">125</tspan></text>
+    <text x="84" y="436"><tspan fill="#74c0fc">commands</tspan><tspan fill="#c1c8d1">:</tspan></text>
+    <text x="100" y="462"><tspan fill="#c1c8d1">- </tspan><tspan fill="#ffd43b">GET_TEMPERATURE</tspan></text>
+    <text x="100" y="488"><tspan fill="#c1c8d1">- </tspan><tspan fill="#ffd43b">SET_THRESHOLD</tspan></text>
+    <text x="84" y="514"><tspan fill="#74c0fc">robustness</tspan><tspan fill="#c1c8d1">:</tspan></text>
+    <text x="100" y="540"><tspan fill="#74c0fc">concurrent_clients</tspan><tspan fill="#c1c8d1">: </tspan><tspan fill="#ff8787">8</tspan></text>
+  </g>
+  <line x1="84" y1="566" x2="366" y2="566" stroke="#2c3542"/>
+  <text x="84" y="594" font-size="15" fill="#c1c8d1"><tspan font-weight="700" fill="#63e6be">16 promises</tspan> → <tspan font-weight="700" fill="#63e6be">24 checks</tspan></text>
+  <text x="84" y="616" font-size="13" fill="#8b98a9">values · ranges · errno · bad input · load</text>
+
+  <!-- ============ 2 HOST ============ -->
+  <text x="440" y="150" font-size="14" font-weight="700" letter-spacing="2" fill="#20c997">2 · BUILD ON THE HOST</text>
+  <text x="440" y="172" font-size="14" fill="#9aa4b2">Linux or WSL2</text>
+  <rect x="440" y="190" width="440" height="560" rx="18" fill="#141a21" stroke="#2c3542" stroke-dasharray="6 6"/>
+
+  <!-- generator -->
+  <g filter="url(#shadow)">
+    <rect x="466" y="212" width="388" height="72" rx="12" fill="#1f2731" stroke="#20c997" stroke-width="1.5"/>
+  </g>
+  <g transform="translate(500,248)" fill="none" stroke="#20c997" stroke-width="2.4">
+    <circle r="8"/>
+    <path d="M0,-15 V-11 M0,11 V15 M-15,0 H-11 M11,0 H15 M-10.6,-10.6 L-7.8,-7.8 M7.8,7.8 L10.6,10.6 M-10.6,10.6 L-7.8,7.8 M7.8,-7.8 L10.6,-10.6" stroke-linecap="round"/>
+  </g>
+  <text x="530" y="243" font-size="19" font-weight="700" fill="#f1f3f5">Generator</text>
+  <text x="530" y="267" font-size="14" fill="#9aa4b2">Same contract → same code, every time</text>
+
+  <!-- outputs -->
+  <g font-size="13.5">
+    <rect x="466" y="314" width="122" height="84" rx="10" fill="#10302a" stroke="#20c997" stroke-opacity="0.7"/>
+    <text x="527" y="346" text-anchor="middle" font-weight="700" fill="#63e6be">Contract</text>
+    <text x="527" y="364" text-anchor="middle" font-weight="700" fill="#63e6be">header</text>
+    <text x="527" y="386" text-anchor="middle" fill="#a6b3c2" font-family="Consolas, Menlo, monospace" font-size="12">_devctl.h</text>
+
+    <rect x="599" y="314" width="122" height="84" rx="10" fill="#10302a" stroke="#20c997" stroke-opacity="0.7"/>
+    <text x="660" y="346" text-anchor="middle" font-weight="700" fill="#63e6be">Test</text>
+    <text x="660" y="364" text-anchor="middle" font-weight="700" fill="#63e6be">client</text>
+    <text x="660" y="386" text-anchor="middle" fill="#a6b3c2" font-family="Consolas, Menlo, monospace" font-size="12">_test.c</text>
+
+    <rect x="732" y="314" width="122" height="84" rx="10" fill="#1f2731" stroke="#5c6b7d"/>
+    <text x="793" y="346" text-anchor="middle" font-weight="700" fill="#dee2e6">Generated</text>
+    <text x="793" y="364" text-anchor="middle" font-weight="700" fill="#dee2e6">driver</text>
+    <text x="793" y="386" text-anchor="middle" fill="#a6b3c2" font-family="Consolas, Menlo, monospace" font-size="12">_resmgr.c</text>
+  </g>
+  <path d="M527,284 V312" stroke="#20c997" stroke-width="2" marker-end="url(#arrowTeal)"/>
+  <path d="M660,284 V312" stroke="#20c997" stroke-width="2" marker-end="url(#arrowTeal)"/>
+  <path d="M793,284 V312" stroke="#8b98a9" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- or your driver: the alternative to the generated driver, same column -->
+  <text x="793" y="418" text-anchor="middle" font-size="13" font-weight="700" letter-spacing="1.5" fill="#fd7e14">OR</text>
+  <g filter="url(#shadow)">
+    <rect x="732" y="428" width="122" height="94" rx="10" fill="#3a2410" stroke="#fd7e14" stroke-width="1.5"/>
+  </g>
+  <g transform="translate(793,452)" fill="none" stroke="#fd7e14" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-6,-11 H4 L9,-6 V11 H-9 V-11 Z"/>
+    <path d="M-4,-1 L-7,3 L-4,7 M2,-1 L5,3 L2,7"/>
+  </g>
+  <text x="793" y="485" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffc078">Your driver</text>
+  <text x="793" y="506" text-anchor="middle" font-size="12" fill="#d9a46b" font-family="Consolas, Menlo, monospace">my_driver.c</text>
+
+  <!-- shared by both drivers -->
+  <rect x="478" y="440" width="232" height="54" rx="10" fill="none" stroke="#20c997" stroke-opacity="0.45" stroke-dasharray="4 4"/>
+  <text x="594" y="463" text-anchor="middle" font-size="13" font-weight="700" fill="#63e6be">Shared by both drivers</text>
+  <text x="594" y="483" text-anchor="middle" font-size="12.5" fill="#8ccfb6">same header · same checks</text>
+
+  <!-- qcc -->
+  <g filter="url(#shadow)">
+    <rect x="466" y="548" width="388" height="62" rx="12" fill="#1f2731" stroke="#5c6b7d"/>
+  </g>
+  <g transform="translate(494,579)" fill="none" stroke="#c1c8d1" stroke-width="2">
+    <rect x="-10" y="-10" width="20" height="20" rx="3"/>
+    <path d="M-5,-15 V-10 M0,-15 V-10 M5,-15 V-10 M-5,10 V15 M0,10 V15 M5,10 V15 M-15,-5 H-10 M-15,0 H-10 M-15,5 H-10 M10,-5 H15 M10,0 H15 M10,5 H15"/>
+  </g>
+  <text x="522" y="575" font-size="18" font-weight="700" fill="#f1f3f5">Build with qcc</text>
+  <text x="522" y="597" font-size="13.5" fill="#9aa4b2" font-family="Consolas, Menlo, monospace">qcc -Vgcc_ntox86_64</text>
+  <path d="M527,398 V438 M527,496 V546" stroke="#20c997" stroke-width="2" marker-end="url(#arrowTeal)"/>
+  <path d="M660,398 V438 M660,496 V546" stroke="#20c997" stroke-width="2" marker-end="url(#arrowTeal)"/>
+  <path d="M793,522 V546" stroke="#fd7e14" stroke-width="2" marker-end="url(#arrowOrange)"/>
+
+  <!-- interfaces -->
+  <text x="466" y="652" font-size="12.5" font-weight="700" letter-spacing="1.5" fill="#8b98a9">RUN IT FROM</text>
+  <rect x="466" y="666" width="186" height="58" rx="10" fill="#1a2029" stroke="#2c3542"/>
+  <text x="484" y="692" font-size="16" font-weight="700" fill="#dee2e6" font-family="Consolas, Menlo, monospace">$ resmgr</text>
+  <text x="484" y="712" font-size="12.5" fill="#8b98a9">CLI · CI · JUnit</text>
+  <rect x="668" y="666" width="186" height="58" rx="10" fill="#1a2029" stroke="#2c3542"/>
+  <rect x="684" y="680" width="30" height="22" rx="3" fill="none" stroke="#dee2e6" stroke-width="1.8"/>
+  <path d="M684,686 H714" stroke="#dee2e6" stroke-width="1.8"/>
+  <text x="724" y="692" font-size="16" font-weight="700" fill="#dee2e6">Dashboard</text>
+  <text x="724" y="712" font-size="12.5" fill="#8b98a9">browser · live</text>
+
+  <!-- contract -> generator -->
+  <path d="M390,248 H464" stroke="#20c997" stroke-width="2.5" marker-end="url(#arrowTeal)"/>
+
+  <!-- ============ 3 QNX TARGET ============ -->
+  <text x="930" y="150" font-size="14" font-weight="700" letter-spacing="2" fill="#4dabf7">3 · RUN ON REAL QNX</text>
+  <text x="930" y="172" font-size="14" fill="#9aa4b2">QNX 8.0 in QEMU</text>
+  <g filter="url(#shadow)">
+    <rect x="930" y="190" width="380" height="560" rx="18" fill="#0f1f33" stroke="#4dabf7" stroke-width="1.5"/>
+  </g>
+
+  <!-- host -> target -->
+  <path d="M854,579 C895,579 892,470 928,470" fill="none" stroke="#4dabf7" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+  <rect x="868" y="504" width="56" height="24" rx="12" fill="#0f1f33" stroke="#4dabf7"/>
+  <text x="896" y="521" text-anchor="middle" font-size="12.5" font-weight="700" fill="#74c0fc">ssh</text>
+
+  <!-- test client -->
+  <rect x="956" y="216" width="328" height="82" rx="12" fill="#10302a" stroke="#20c997" stroke-width="1.5"/>
+  <text x="980" y="250" font-size="19" font-weight="700" fill="#63e6be">Test client</text>
+  <text x="980" y="276" font-size="14" fill="#a6d8c6">24 checks, derived from the contract</text>
+
+  <!-- messages -->
+  <path d="M1080,300 V410" stroke="#74c0fc" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+  <path d="M1160,410 V300" stroke="#74c0fc" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+  <text x="1070" y="340" text-anchor="end" font-size="13" fill="#a5d8ff" font-family="Consolas, Menlo, monospace">open</text>
+  <text x="1070" y="358" text-anchor="end" font-size="13" fill="#a5d8ff" font-family="Consolas, Menlo, monospace">read</text>
+  <text x="1070" y="376" text-anchor="end" font-size="13" fill="#a5d8ff" font-family="Consolas, Menlo, monospace">write</text>
+  <text x="1070" y="394" text-anchor="end" font-size="13" fill="#a5d8ff" font-family="Consolas, Menlo, monospace">devctl</text>
+  <text x="1172" y="350" font-size="13" fill="#a5d8ff">reply</text>
+  <text x="1172" y="368" font-size="13" fill="#a5d8ff">+ errno</text>
+  <text x="1172" y="386" font-size="13" fill="#a5d8ff">+ state</text>
+
+  <!-- driver -->
+  <rect x="956" y="412" width="328" height="92" rx="12" fill="#1f2731" stroke="#c1c8d1" stroke-width="1.5"/>
+  <text x="980" y="446" font-size="19" font-weight="700" fill="#f1f3f5">Driver under test</text>
+  <text x="980" y="470" font-size="14" fill="#a6b3c2" font-family="Consolas, Menlo, monospace">/dev/thermo</text>
+  <text x="980" y="490" font-size="13" fill="#8b98a9" font-family="Consolas, Menlo, monospace">resmgr_attach · iofunc · dispatch</text>
+
+  <!-- supervisor / watchdog -->
+  <rect x="956" y="526" width="158" height="56" rx="10" fill="#14263d" stroke="#3b5b7e"/>
+  <text x="972" y="551" font-size="15" font-weight="700" fill="#d0ebff">Supervisor</text>
+  <text x="972" y="570" font-size="12.5" fill="#8fb3d6">crash → signal</text>
+  <rect x="1126" y="526" width="158" height="56" rx="10" fill="#14263d" stroke="#3b5b7e"/>
+  <text x="1142" y="551" font-size="15" font-weight="700" fill="#d0ebff">Watchdog</text>
+  <text x="1142" y="570" font-size="12.5" fill="#8fb3d6">hang → stopped</text>
+
+  <!-- microkernel -->
+  <rect x="956" y="606" width="328" height="118" rx="12" fill="#0b1726" stroke="#3b5b7e" stroke-dasharray="5 5"/>
+  <text x="1120" y="646" text-anchor="middle" font-size="16" font-weight="700" fill="#74c0fc">QNX microkernel</text>
+  <text x="1120" y="670" text-anchor="middle" font-size="13.5" fill="#8fb3d6">Every request is a real message</text>
+  <text x="1120" y="690" text-anchor="middle" font-size="13.5" fill="#8fb3d6">to the driver process</text>
+  <text x="1120" y="710" text-anchor="middle" font-size="12" fill="#5f87b0">MsgSend → MsgReceive → MsgReply</text>
+
+  <!-- ============ 4 RESULTS ============ -->
+  <text x="1350" y="150" font-size="14" font-weight="700" letter-spacing="2" fill="#20c997">4 · VERDICT</text>
+  <text x="1350" y="172" font-size="14" fill="#9aa4b2">Traced to the contract</text>
+
+  <path d="M1310,257 H1348" stroke="#20c997" stroke-width="2.5" marker-end="url(#arrowTeal)"/>
+  <path d="M1310,420 H1348" stroke="#fa5252" stroke-width="2.5" marker-end="url(#arrowRed)"/>
+
+  <!-- pass card -->
+  <g filter="url(#shadow)">
+    <rect x="1350" y="190" width="190" height="138" rx="14" fill="#0b3a2a" stroke="#20c997" stroke-width="1.5"/>
+  </g>
+  <circle cx="1378" cy="222" r="13" fill="#20c997"/>
+  <path d="M1371,222 L1376,227 L1385,216" fill="none" stroke="#0b3a2a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1400" y="229" font-size="20" font-weight="800" fill="#63e6be">PASS</text>
+  <text x="1370" y="266" font-size="15" fill="#d3f9e8"><tspan font-weight="700">24/24</tspan> checks</text>
+  <text x="1370" y="290" font-size="15" fill="#d3f9e8"><tspan font-weight="700">16/16</tspan> promises</text>
+  <text x="1370" y="314" font-size="12.5" fill="#8ccfb6">generated or hand-written</text>
+
+  <!-- violation card -->
+  <g filter="url(#shadow)">
+    <rect x="1350" y="348" width="190" height="198" rx="14" fill="#3b1519" stroke="#fa5252" stroke-width="1.5"/>
+  </g>
+  <circle cx="1378" cy="380" r="13" fill="#fa5252"/>
+  <path d="M1372,374 L1384,386 M1384,374 L1372,386" stroke="#3b1519" stroke-width="3" stroke-linecap="round"/>
+  <text x="1400" y="387" font-size="17" font-weight="800" fill="#ffa8a8">VIOLATION</text>
+  <text x="1368" y="418" font-size="13" fill="#ffe3e3" font-family="Consolas, Menlo, monospace">write_above_max</text>
+  <text x="1368" y="444" font-size="13" fill="#ffc9c9">expected <tspan font-weight="700" font-family="Consolas, Menlo, monospace">EINVAL</tspan></text>
+  <text x="1368" y="464" font-size="13" fill="#ffc9c9">got <tspan font-weight="700" font-family="Consolas, Menlo, monospace">EOK; 126</tspan></text>
+  <rect x="1366" y="478" width="158" height="26" rx="6" fill="#2a0f12" stroke="#fa5252" stroke-opacity="0.6"/>
+  <text x="1376" y="496" font-size="12.5" fill="#ffa8a8" font-family="Consolas, Menlo, monospace">line 16 · max: 125</text>
+  <text x="1368" y="528" font-size="12.5" fill="#e599a0">driver kept running</text>
+
+  <!-- artifacts -->
+  <g font-size="13" font-family="Consolas, Menlo, monospace">
+    <rect x="1350" y="566" width="190" height="34" rx="8" fill="#1a2029" stroke="#2c3542"/>
+    <text x="1366" y="588" fill="#c1c8d1">report.json</text>
+    <rect x="1350" y="608" width="190" height="34" rx="8" fill="#1a2029" stroke="#2c3542"/>
+    <text x="1366" y="630" fill="#c1c8d1">certificate.json</text>
+    <rect x="1350" y="650" width="190" height="34" rx="8" fill="#1a2029" stroke="#2c3542"/>
+    <text x="1366" y="672" fill="#c1c8d1">JUnit XML</text>
+    <rect x="1350" y="692" width="190" height="34" rx="8" fill="#1a2029" stroke="#2c3542"/>
+    <text x="1366" y="714" fill="#c1c8d1">coverage map</text>
+  </g>
+
+  <!-- Footer -->
+  <line x1="60" y1="796" x2="1540" y2="796" stroke="#2c3542"/>
+  <g font-size="17" fill="#c1c8d1">
+    <circle cx="74" cy="840" r="5" fill="#20c997"/>
+    <text x="88" y="846"><tspan font-weight="700" fill="#f1f3f5">One contract</tspan> checks any implementation</text>
+    <circle cx="474" cy="840" r="5" fill="#fd7e14"/>
+    <text x="488" y="846"><tspan font-weight="700" fill="#f1f3f5">Same test client binary</tspan> (SHA-256) for every driver</text>
+    <circle cx="1004" cy="840" r="5" fill="#4dabf7"/>
+    <text x="1018" y="846">Catches drivers that <tspan font-weight="700" fill="#f1f3f5">run but break promises</tspan></text>
+  </g>
+</svg>

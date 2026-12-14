@@ -138,29 +138,7 @@ Exit codes are the same for every command, so scripts and CI can rely on them:
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    C["Contract<br/>thermo.yaml"] --> V["Validate<br/>(Pydantic)"]
-    V --> G["Generate<br/>(Jinja2 templates)"]
-    G --> H["Contract header<br/>thermo_devctl.h"]
-    G --> T["Test client<br/>thermo_test.c"]
-    G --> D1["Generated driver<br/>thermo_resmgr.c"]
-    D2["Your driver<br/>my_driver.c"] --> B
-    H --> B["Build with qcc"]
-    T --> B
-    D1 --> B
-    B -->|scp| Q
-    subgraph Q ["QNX 8.0 in QEMU"]
-        direction TB
-        S["Supervisor"] --> R["Driver<br/>/dev/thermo"]
-        TC["Test client"] -- "open / read / write / devctl" --> R
-    end
-    Q -->|"one JSON line per check, over ssh"| P["Report · coverage · certificate · JUnit"]
-    P --> CLI["CLI"]
-    P --> UI["Dashboard<br/>(FastAPI + SSE, React)"]
-```
-
-The same diagram is also available as an image: [`docs/images/architecture.png`](docs/images/architecture.png).
+![ResMgr Studio architecture: a contract is turned into a header, a test client and a driver on the host (or you bring your own driver), built with qcc, run on QNX 8.0 in QEMU where the test client sends real messages to the driver, and the verdict is traced back to the contract line](docs/images/architecture.png)
 
 [`docs/architecture.md`](docs/architecture.md) describes each part, the contract language and the design choices.
 

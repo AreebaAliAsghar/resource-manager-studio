@@ -6,41 +6,9 @@ This document explains how the parts fit together and why they are built this wa
 
 ## The big picture
 
-```mermaid
-flowchart TB
-    subgraph Host ["Host: Linux or WSL2 Ubuntu"]
-        direction TB
-        Y["Contract (YAML)"] --> M["Contract model<br/>spec/ · Pydantic"]
-        M --> GEN["Generator<br/>generator/ · Jinja2"]
-        GEN --> HDR["name_devctl.h<br/>contract header"]
-        GEN --> TST["name_test.c<br/>test client"]
-        GEN --> DRV["name_resmgr.c<br/>generated driver"]
-        MINE["Hand-written driver<br/>.c files or a Makefile"]
-        HDR --> QCC["qcc -Vgcc_ntox86_64"]
-        TST --> QCC
-        DRV --> QCC
-        MINE --> QCC
-        PIPE["Pipeline<br/>pipeline.py"]
-        RUN["Target runner<br/>target/"]
-        REP["Report · coverage map<br/>certificate · JUnit"]
-        CLI["CLI · Typer + Rich"]
-        API["API · FastAPI + SSE"]
-        WEB["Dashboard · React"]
-        PIPE --> RUN
-        RUN --> REP
-        REP --> CLI
-        REP --> API --> WEB
-    end
-    subgraph Target ["QNX 8.0 x86_64 in QEMU"]
-        direction TB
-        SUP["Supervisor script<br/>records how the driver ended"] --> D["Driver process<br/>resmgr_attach(/dev/name)"]
-        T["Test client"] -- "open · read · write · devctl<br/>(QNX messages)" --> D
-        WD["Watchdog"] -. "kills a hung run" .-> T
-    end
-    QCC -- "scp" --> Target
-    RUN -- "ssh: start, test, stop" --> Target
-    T -- "one JSON line per check" --> RUN
-```
+![ResMgr Studio architecture: a contract is turned into a header, a test client and a driver on the host (or you bring your own driver), built with qcc, run on QNX 8.0 in QEMU where the test client sends real messages to the driver, and the verdict is traced back to the contract line](images/architecture.png)
+
+The source is [`images/architecture.svg`](images/architecture.svg).
 
 Every stage of `resmgr run` and `resmgr check` is a step in `pipeline.py`:
 
