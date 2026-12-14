@@ -29,6 +29,44 @@ MAX_DIR_FILES = 200
 SKIP_DIRS = {".git", "build", "bin", "__pycache__", "node_modules"}
 
 
+# The hand-written reference driver and its planted bugs (spec §9). The dashboard's fault lab
+# can switch on only these flags, so a browser can never pass arbitrary options to the compiler.
+REFERENCE_ROOT = Path(__file__).resolve().parent.parent / "examples" / "handwritten"
+REFERENCE_DRIVERS: dict[str, dict[str, Any]] = {
+    "thermo": {
+        "file": "thermo_driver.c",
+        "bugs": [
+            {"flag": "BUG_RANGE", "title": "Off-by-one range",
+             "description": "write() accepts 126, one above the promised maximum of 125.",
+             "caught_by": ["write_above_max"]},
+            {"flag": "BUG_ERRNO", "title": "Wrong error code",
+             "description": "SET_THRESHOLD rejects out-of-range values with ERANGE instead of the promised EINVAL.",
+             "caught_by": ["devctl_set_SET_THRESHOLD_below_min", "devctl_set_SET_THRESHOLD_above_max"]},
+            {"flag": "BUG_SHORT_CRASH", "title": "Crash on a short payload",
+             "description": "SET_THRESHOLD skips the payload-size check and dereferences NULL.",
+             "caught_by": ["robust_short_SET_THRESHOLD"]},
+            {"flag": "BUG_HANG", "title": "Never replies",
+             "description": "GET_THRESHOLD blocks forever. The watchdog stops the run after the test time limit.",
+             "caught_by": ["watchdog"]},
+        ],
+    },
+}
+KNOWN_BUG_FLAGS = frozenset(b["flag"] for d in REFERENCE_DRIVERS.values() for b in d["bugs"])
+
+
+def reference_driver(name: str) -> dict[str, Any] | None:
+    """The reference driver for a contract: its source and the bugs that can be switched on."""
+    entry = REFERENCE_DRIVERS.get(name)
+    if entry is None:
+        return None
+    path = REFERENCE_ROOT / name / entry["file"]
+    try:
+        source = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return {"contract": name, "files": {entry["file"]: source}, "bugs": entry["bugs"]}
+
+
 class DriverSourceError(Exception):
     """The --driver arguments cannot be used as given."""
 

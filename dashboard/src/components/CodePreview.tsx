@@ -1,7 +1,7 @@
 import { ActionIcon, Badge, Center, Group, Stack, Tabs, Text, Tooltip } from "@mantine/core";
 import { IconCheck, IconCopy, IconFileCode } from "@tabler/icons-react";
 import Editor from "@monaco-editor/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SpecState } from "../hooks";
 
 interface FileTab {
@@ -23,7 +23,7 @@ function tabsFor(files: Record<string, string>): FileTab[] {
     }));
 }
 
-export function CodePreview({ check }: { check: SpecState }) {
+export function CodePreview({ check, toggle }: { check: SpecState; toggle?: ReactNode }) {
   const tabs = useMemo(() => tabsFor(check.files), [check.files]);
   const [active, setActive] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -51,12 +51,13 @@ export function CodePreview({ check }: { check: SpecState }) {
     <div className="column">
       <div className="column-head">
         <Group gap={10}>
-          <Text className="column-title">Generated code</Text>
-          {stale && <Badge size="sm" color="yellow" variant="light">showing the last valid spec</Badge>}
+          <Text className="column-title">Driver</Text>
+          {toggle}
+          {stale && <Badge size="sm" color="yellow" variant="light">last valid spec</Badge>}
         </Group>
         {current && (
           <Group gap={8}>
-            <Text size="xs" c="dimmed" className="mono">{current.path} · {lines} lines</Text>
+            <Text size="xs" c="dimmed" className="mono">{lines} lines</Text>
             <Tooltip label={copied ? "Copied" : "Copy file"}>
               <ActionIcon variant="subtle" color={copied ? "teal" : "gray"} onClick={copy} aria-label="Copy file">
                 {copied ? <IconCheck size={16} /> : <IconCopy size={16} />}

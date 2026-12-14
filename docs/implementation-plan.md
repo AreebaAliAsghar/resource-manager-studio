@@ -216,6 +216,14 @@ In priority order:
 2. the reference driver passes;
 3. each planted bug is caught and shown on a violation card.
 
+**Status: done (14 Dec 2026).** Tested in Edge at 1920×1080 against the live server and QNX 8.0. The generated driver and the reference driver both pass 24/24, and the coverage map shows all 16 promises verified. Each planted bug was caught and shown on a card:
+- `BUG_RANGE`: one card on `state[0].max`, line 16.
+- `BUG_ERRNO`: two cards, `ERANGE` instead of `EINVAL`.
+- `BUG_SHORT_CRASH`: one card saying "crashed with SIGSEGV", with 6 later checks skipped.
+- `BUG_HANG`: a watchdog card, "stopped answering after 'devctl_get_GET_TEMPERATURE'".
+
+Clicking a card's contract line opens the YAML editor with that line highlighted. Compare shows the same test client binary in both columns and marks the checks that differ. There were no browser errors and no external requests, and no drivers were left running on the target.
+
 ---
 
 ## Step 14: Documentation and tutorial
@@ -263,4 +271,4 @@ If we fall behind, the order of priority is:
 
 ## Next action
 
-Steps 1–12 are complete. Once Step 12 is approved, begin **Step 13: Dashboard for contract checking**, then stop at its approval gate.
+Steps 1–13 are complete. Once Step 13 is approved, begin **Step 14: Documentation and tutorial**, then stop at its approval gate.

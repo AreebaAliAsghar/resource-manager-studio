@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
@@ -26,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from resmgr_studio import __version__
 from resmgr_studio.generator import generate
+from resmgr_studio.handwritten import KNOWN_BUG_FLAGS, REFERENCE_DRIVERS, DriverSource, reference_driver
 from resmgr_studio.pipeline import PLANS, Pipeline, new_run_id
 from resmgr_studio.server.runs import RunManager
 from resmgr_studio.spec import DeviceSpec, SpecError, load_spec_text
@@ -41,6 +43,9 @@ from resmgr_studio.target import (
 )
 
 MAX_SPEC_BYTES = 64 * 1024
+MAX_DRIVER_BYTES = 256 * 1024
+MAX_DRIVER_FILES = 16
+DRIVER_FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\.[ch]")
 TARGET_STATUS_TTL_S = 10.0
 SSE_POLL_S = 0.05
 SSE_HEARTBEAT_S = 15.0
@@ -56,8 +61,14 @@ class SpecBody(BaseModel):
     yaml: str = Field(..., description="The device spec as YAML text.")
 
 
+class DriverBody(BaseModel):
+    files: dict[str, str] = Field(..., description="The driver's source files, {file name: text}: .c and .h only.")
+    bugs: list[str] = Field(default_factory=list, description="Planted bugs to switch on, e.g. BUG_RANGE.")
+
+
 class RunBody(SpecBody):
     command: str = Field("run", description="run (the full pipeline) or test (use the existing build).")
+    driver: DriverBody | None = Field(None, description="A hand-written driver to check instead of the generated one.")
 
 
 # --------------------------------------------------------------------------
@@ -118,6 +129,26 @@ def _validate(text: str) -> tuple[DeviceSpec | None, list[dict[str, str]]]:
         return None, [i.to_dict() for i in err.issues]
 
 
+def _check_driver(body: DriverBody) -> None:
+    """Driver sources are text with safe names, within limits; compiler flags only from known bugs."""
+    if not body.files:
+        raise HTTPException(400, "Add at least one .c file for the driver.")
+    if len(body.files) > MAX_DRIVER_FILES:
+        raise HTTPException(400, f"A driver may have at most {MAX_DRIVER_FILES} files.")
+    for name in body.files:
+        if not DRIVER_FILE_NAME.fullmatch(name):
+            raise HTTPException(400, f"'{name}' is not an allowed file name: use letters, digits, '_', '-' and "
+                                     "'.', ending in .c or .h.")
+    if not any(n.endswith(".c") for n in body.files):
+        raise HTTPException(400, "The driver needs at least one .c file.")
+    if sum(len(t.encode("utf-8")) for t in body.files.values()) > MAX_DRIVER_BYTES:
+        raise HTTPException(413, f"The driver sources are larger than {MAX_DRIVER_BYTES // 1024} KB in total.")
+    unknown = sorted(set(body.bugs) - KNOWN_BUG_FLAGS)
+    if unknown:
+        raise HTTPException(400, f"Unknown bug flag(s): {', '.join(unknown)}. "
+                                 f"Choose from: {', '.join(sorted(KNOWN_BUG_FLAGS))}.")
+
+
 def _spec_summary(spec: DeviceSpec) -> dict[str, Any]:
     return {
         "name": spec.name,
@@ -158,15 +189,17 @@ def create_app(
 ) -> FastAPI:
     output_dir = output_dir.resolve()
     specs_dir = output_dir / "runs" / "specs"
+    drivers_dir = output_dir / "runs" / "drivers"
     factory = transport_factory or SshTransport
 
     def load_config() -> TargetConfig:
         return target_config if target_config is not None else load_target_config(target_config_path)
 
-    def make_pipeline(spec_path: Path, command: str, run_id: str, listener) -> Pipeline:
+    def make_pipeline(spec_path: Path, command: str, run_id: str, listener,
+                      driver: DriverSource | None = None) -> Pipeline:
         return Pipeline(spec_path, command, output_dir=output_dir, target_config=target_config,
                         target_config_path=target_config_path, transport_factory=factory,
-                        listeners=[listener], run_id=run_id)
+                        listeners=[listener], run_id=run_id, driver=driver)
 
     runs = RunManager(make_pipeline)
     target_status = TargetStatus(load_config, factory)
@@ -238,13 +271,33 @@ def create_app(
         if body.command not in ("run", "test"):
             raise HTTPException(400, "command must be 'run' or 'test'.")
         _check_size(body.yaml)
+        if body.driver is not None:
+            _check_driver(body.driver)
         spec, _ = _validate(body.yaml)
         run_id = new_run_id()
         specs_dir.mkdir(parents=True, exist_ok=True)
         spec_path = specs_dir / f"{run_id}.yaml"
         spec_path.write_text(body.yaml, encoding="utf-8")
-        run = runs.submit(spec_path, body.command, name=spec.name if spec else None, run_id=run_id)
+
+        command, driver, bugs = body.command, None, []
+        if body.driver is not None:
+            # The sources are written under our own output folder; names were checked above.
+            folder = drivers_dir / run_id
+            folder.mkdir(parents=True, exist_ok=True)
+            for name, text in body.driver.files.items():
+                (folder / name).write_text(text, encoding="utf-8")
+            bugs = sorted(set(body.driver.bugs))
+            driver = DriverSource(sorted(folder / n for n in body.driver.files if n.endswith(".c")),
+                                  cflags=" ".join(f"-D{b}" for b in bugs))
+            command = "check"
+        run = runs.submit(spec_path, command, name=spec.name if spec else None, run_id=run_id,
+                          driver=driver, bugs=bugs)
         return run.summary(position=runs.position(run.run_id))
+
+    @app.get("/api/drivers/reference")
+    def reference_drivers() -> list[dict[str, Any]]:
+        """The hand-written reference drivers, with the planted bugs the fault lab can switch on."""
+        return [d for d in (reference_driver(name) for name in REFERENCE_DRIVERS) if d is not None]
 
     @app.get("/api/runs")
     def list_runs(limit: int = 20) -> list[dict[str, Any]]:

@@ -5,7 +5,7 @@ import { IconPlus, IconTrash } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import {
   COMMAND_KINDS, STATE_TYPES, addItem, defaultInitial, removeItem, setIn,
-  type CommandData, type SpecData, type SpecPath, type StateFieldData,
+  type CommandData, type RobustnessData, type SpecData, type SpecPath, type StateFieldData,
 } from "../specDoc";
 
 interface Props {
@@ -45,6 +45,10 @@ export function FormEditor({ yaml, data, onChange }: Props) {
     const values = type === "enum" ? (field.values?.length ? field.values : ["off", "on"]) : undefined;
     text = setIn(text, ["state", index, "values"], values);
     text = setIn(text, ["state", index, "max_length"], undefined);
+    if (type !== "int32" && type !== "uint32") {
+      text = setIn(text, ["state", index, "min"], undefined);
+      text = setIn(text, ["state", index, "max"], undefined);
+    }
     text = setIn(text, ["state", index, "initial"], defaultInitial(type, values));
     onChange(text);
   };
@@ -87,6 +91,17 @@ export function FormEditor({ yaml, data, onChange }: Props) {
               {field.type === "enum" && (
                 <TagsInput mt={6} size="xs" label="Values" placeholder="add a value, press Enter" value={(field.values ?? []).map(String)}
                   onChange={(v) => set(["state", i, "values"], v.length ? v : undefined)} />
+              )}
+              {(field.type === "int32" || field.type === "uint32") && (
+                <Group gap="xs" mt={6} align="flex-end">
+                  <NumberInput size="xs" w={110} label="Min" placeholder="no limit" allowDecimal={false}
+                    allowNegative={field.type === "int32"} value={field.min ?? ""}
+                    onChange={(v) => set(["state", i, "min"], v === "" ? undefined : Number(v))} />
+                  <NumberInput size="xs" w={110} label="Max" placeholder="no limit" allowDecimal={false}
+                    allowNegative={field.type === "int32"} value={field.max ?? ""}
+                    onChange={(v) => set(["state", i, "max"], v === "" ? undefined : Number(v))} />
+                  <Text size="xs" c="dimmed" mb={6}>values outside are rejected with EINVAL</Text>
+                </Group>
               )}
               {field.type === "string" && (
                 <NumberInput mt={6} size="xs" w={160} label="Max length" placeholder="32" min={1} max={128} allowDecimal={false}
@@ -144,7 +159,37 @@ export function FormEditor({ yaml, data, onChange }: Props) {
           ))}
         </Stack>
       </Section>
+
+      <RobustnessSection data={data.robustness ?? {}} set={(key, v) => set(["robustness", key], v)} />
     </Stack>
+  );
+}
+
+/** Promises about bad requests (spec §2.4). A value equal to the default is removed, to keep the YAML short. */
+function RobustnessSection({ data, set }: { data: RobustnessData; set: (key: string, v: unknown) => void }) {
+  const flag = (key: keyof RobustnessData, label: string, hint: string) => {
+    const on = data[key] !== false;
+    return (
+      <Switch size="sm" checked={on} label={<Text size="sm">{label}</Text>}
+        description={hint} onChange={(e) => set(key, e.currentTarget.checked ? undefined : false)} />
+    );
+  };
+  return (
+    <Section title="Robustness promises">
+      <Stack gap={10}>
+        {flag("oversized_write", "Oversized writes", "a write() over 256 bytes fails with EINVAL")}
+        {flag("short_payloads", "Short payloads", "a get or set one byte too short fails with EINVAL")}
+        {flag("write_access", "Write access", "set and action commands need a descriptor opened for writing (EBADF)")}
+        <Group grow>
+          <NumberInput size="xs" label="Unknown commands" description="codes that must fail with ENOTTY (0–3)"
+            min={0} max={3} allowDecimal={false} value={data.unknown_commands ?? 3}
+            onChange={(v) => set("unknown_commands", v === "" || Number(v) === 3 ? undefined : Number(v))} />
+          <NumberInput size="xs" label="Concurrent clients" description="processes at once, all answered (0–16)"
+            min={0} max={16} allowDecimal={false} value={data.concurrent_clients ?? 4}
+            onChange={(v) => set("concurrent_clients", v === "" || Number(v) === 4 ? undefined : Number(v))} />
+        </Group>
+      </Stack>
+    </Section>
   );
 }
 

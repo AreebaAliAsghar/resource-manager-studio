@@ -301,3 +301,48 @@ def test_specs_are_stored_inside_the_output_folder(client: TestClient, qnx) -> N
 def test_module_constants_are_sane() -> None:
     assert app_module.MAX_SPEC_BYTES == 64 * 1024
     assert TargetConfig().test_timeout_s == 20
+
+
+# --------------------------------------------------------------------------
+# Hand-written drivers and the fault lab (spec §10)
+# --------------------------------------------------------------------------
+
+DRIVER_C = (EXAMPLES / "handwritten" / "thermo" / "thermo_driver.c").read_text(encoding="utf-8")
+
+
+def test_reference_driver_lists_its_bugs(client: TestClient) -> None:
+    refs = client.get("/api/drivers/reference").json()
+    thermo = next(r for r in refs if r["contract"] == "thermo")
+    assert thermo["files"]["thermo_driver.c"] == DRIVER_C
+    assert [b["flag"] for b in thermo["bugs"]] == ["BUG_RANGE", "BUG_ERRNO", "BUG_SHORT_CRASH", "BUG_HANG"]
+
+
+def test_a_hand_written_driver_is_checked(client: TestClient, qnx) -> None:  # noqa: F811
+    started = client.post("/api/runs", json={"yaml": THERMO, "driver": {
+        "files": {"thermo_driver.c": DRIVER_C}, "bugs": ["BUG_RANGE"]}})
+    assert started.status_code == 202, started.text
+    run = started.json()
+    assert run["driver"] == "hand-written" and run["bugs"] == ["BUG_RANGE"]
+    _, end = follow(client, run["run_id"])
+    assert end["result"] == "pass"  # the fake target passes everything
+    report = client.get(f"/api/runs/{run['run_id']}").json()["report"]
+    assert report["command"] == "check"
+    assert report["implementation"]["kind"] == "hand-written"
+    assert report["implementation"]["cflags"] == "-DBUG_RANGE"
+    assert any("-DBUG_RANGE" in line for line in report["build_log"])
+    # The source was stored under the server's own output folder.
+    assert (qnx.out / "runs" / "drivers" / run["run_id"] / "thermo_driver.c").read_text() == DRIVER_C
+
+
+@pytest.mark.parametrize("driver,status,words", [
+    ({"files": {}}, 400, "at least one"),
+    ({"files": {"../evil.c": "x"}}, 400, "not an allowed file name"),
+    ({"files": {"driver.sh": "x"}}, 400, "not an allowed file name"),
+    ({"files": {"only.h": "x"}}, 400, "at least one .c file"),
+    ({"files": {"d.c": "x"}, "bugs": ["-O0 -fplugin=evil"]}, 400, "Unknown bug flag"),
+    ({"files": {"d.c": "x" * (257 * 1024)}}, 413, "256 KB"),
+])
+def test_driver_requests_are_checked(client: TestClient, driver: dict, status: int, words: str) -> None:
+    response = client.post("/api/runs", json={"yaml": THERMO, "driver": driver})
+    assert response.status_code == status
+    assert words in response.json()["detail"]

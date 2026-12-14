@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   type CheckResult,
+  type DriverRequest,
   type RunDetail,
   type RunEvent,
   type RunSummary,
@@ -184,11 +185,11 @@ export function useRun() {
     es.onerror = () => setView((v) => (v.phase === "finished" ? v : { ...v, connectionLost: true }));
   }, [apply]);
 
-  const start = useCallback(async (yaml: string) => {
+  const start = useCallback(async (yaml: string, driver?: DriverRequest) => {
     close();
     setView({ ...idle(), phase: "queued", queueMessage: "sending…" });
     try {
-      const summary = await api.startRun(yaml);
+      const summary = await api.startRun(yaml, driver);
       setView((v) => ({ ...v, id: summary.run_id, summary }));
       follow(summary.run_id);
     } catch (err) {

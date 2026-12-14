@@ -10,6 +10,16 @@ export interface StateFieldData {
   initial?: unknown;
   values?: unknown[];
   max_length?: number;
+  min?: number;
+  max?: number;
+}
+
+export interface RobustnessData {
+  oversized_write?: boolean;
+  short_payloads?: boolean;
+  unknown_commands?: number;
+  write_access?: boolean;
+  concurrent_clients?: number;
 }
 
 export interface CommandData {
@@ -28,6 +38,7 @@ export interface SpecData {
   read?: { format?: string };
   write?: { target?: string | null } | null;
   commands?: CommandData[];
+  robustness?: RobustnessData | null;
 }
 
 export interface Parsed {

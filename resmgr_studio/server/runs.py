@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from resmgr_studio.handwritten import DriverSource
 from resmgr_studio.pipeline import Pipeline, PipelineResult, new_run_id
 
 MAX_RUNS_KEPT = 50
@@ -36,6 +37,8 @@ class Run:
     events: list[dict[str, Any]] = field(default_factory=list)
     result: PipelineResult | None = None
     name: str | None = None
+    driver: DriverSource | None = None  # a hand-written driver, for `check` runs
+    bugs: list[str] = field(default_factory=list)  # planted bugs switched on, for the fault lab
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def add_event(self, event: dict[str, Any]) -> None:
@@ -65,6 +68,8 @@ class Run:
             "duration_ms": r.duration_ms if r else None,
             "passed": report.passed_count if report else None,
             "total": len(report.checks) if report else None,
+            "driver": "hand-written" if self.driver is not None else "generated",
+            "bugs": self.bugs,
         }
         if position is not None:
             out["position"] = position
@@ -74,7 +79,8 @@ class Run:
 class RunManager:
     """Accepts run requests, queues them, and runs them one by one."""
 
-    def __init__(self, pipeline_factory: Callable[[Path, str, str, Callable[[Any], None]], Pipeline]) -> None:
+    def __init__(self, pipeline_factory: Callable[..., Pipeline]) -> None:
+        """`pipeline_factory(spec_path, command, run_id, listener, driver)` makes the pipeline for a run."""
         self._pipeline_factory = pipeline_factory
         self._runs: OrderedDict[str, Run] = OrderedDict()
         self._queue: queue.Queue[Run | None] = queue.Queue()
@@ -97,8 +103,9 @@ class RunManager:
     # -- requests -------------------------------------------------------------
 
     def submit(self, spec_path: Path, command: str = "run", name: str | None = None,
-               run_id: str | None = None) -> Run:
-        run = Run(run_id=run_id or new_run_id(), command=command, spec_path=spec_path, name=name)
+               run_id: str | None = None, driver: DriverSource | None = None, bugs: list[str] | None = None) -> Run:
+        run = Run(run_id=run_id or new_run_id(), command=command, spec_path=spec_path, name=name,
+                  driver=driver, bugs=list(bugs or []))
         with self._lock:
             self._runs[run.run_id] = run
             self._order.append(run.run_id)
@@ -143,7 +150,7 @@ class RunManager:
             run.status = "running"
             try:
                 pipeline = self._pipeline_factory(run.spec_path, run.command, run.run_id,
-                                                  lambda e: run.add_event(e.to_dict()))
+                                                  lambda e: run.add_event(e.to_dict()), run.driver)
                 run.result = pipeline.run()
                 run.name = run.result.name or run.name
             except Exception as err:  # never let one bad run stop the queue

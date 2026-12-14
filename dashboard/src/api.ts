@@ -46,6 +46,8 @@ export interface Template {
   description: string;
 }
 
+export type CheckGroup = "basics" | "read" | "write" | "devctl" | "range" | "robustness";
+
 export interface CheckResult {
   check: string;
   status: "pass" | "fail" | "skip";
@@ -53,6 +55,46 @@ export interface CheckResult {
   actual: string;
   detail: string;
   ms: number;
+  group?: CheckGroup | "";
+  /** The contract term this check verifies, e.g. "state[0].max". */
+  contract?: string;
+  /** Where that term is written in the YAML (1-based). */
+  contract_line?: number | null;
+}
+
+export interface ContractPromise {
+  term: string;
+  description: string;
+  status: "verified" | "failed" | "skipped" | "not_verified" | "off";
+  line: number | null;
+  checks: string[];
+  reason: string;
+}
+
+export interface Implementation {
+  kind: "generated" | "hand-written";
+  build?: "qcc" | "makefile";
+  files: { path: string; sha256: string | null }[];
+  cflags?: string;
+  args?: string;
+}
+
+export interface BugInfo {
+  flag: string;
+  title: string;
+  description: string;
+  caught_by: string[];
+}
+
+export interface ReferenceDriver {
+  contract: string;
+  files: Record<string, string>;
+  bugs: BugInfo[];
+}
+
+export interface DriverRequest {
+  files: Record<string, string>;
+  bugs: string[];
 }
 
 export type StageName = "validate" | "generate" | "build" | "deploy" | "start" | "test" | "stop" | "report";
@@ -84,6 +126,8 @@ export interface RunSummary {
   passed: number | null;
   total: number | null;
   position?: number;
+  driver?: "generated" | "hand-written";
+  bugs?: string[];
 }
 
 export interface StageRecord {
@@ -119,6 +163,14 @@ export interface RunReport {
   build_log: string[];
   driver_log: string;
   driver_exit: string | null;
+  command?: string;
+  spec?: string;
+  coverage?: ContractPromise[];
+  coverage_summary?: Record<ContractPromise["status"], number> | null;
+  implementation?: Implementation | null;
+  contract?: { path: string; sha256: string | null } | null;
+  test_client?: { source_sha256: string | null; binary_sha256: string | null } | null;
+  notes?: string[];
 }
 
 export interface RunDetail extends RunSummary {
@@ -149,7 +201,9 @@ export const api = {
     request<ValidateResponse>("/api/spec/validate", { ...postJson({ yaml }), signal }),
   generate: (yaml: string, signal?: AbortSignal) =>
     request<GenerateResponse>("/api/generate", { ...postJson({ yaml }), signal }),
-  startRun: (yaml: string, command: "run" | "test" = "run") => request<RunSummary>("/api/runs", postJson({ yaml, command })),
+  startRun: (yaml: string, driver?: DriverRequest) =>
+    request<RunSummary>("/api/runs", postJson(driver ? { yaml, driver } : { yaml })),
+  referenceDrivers: () => request<ReferenceDriver[]>("/api/drivers/reference"),
   run: (id: string) => request<RunDetail>(`/api/runs/${encodeURIComponent(id)}`),
   runs: () => request<RunSummary[]>("/api/runs"),
   reportUrl: (id: string) => `/api/runs/${encodeURIComponent(id)}/report.json`,
@@ -157,6 +211,15 @@ export const api = {
 };
 
 export const STAGES: StageName[] = ["validate", "generate", "build", "deploy", "start", "test", "stop", "report"];
+
+export const GROUP_LABELS: Record<CheckGroup, string> = {
+  basics: "Basics",
+  read: "read()",
+  write: "write()",
+  devctl: "devctl()",
+  range: "Ranges",
+  robustness: "Robustness",
+};
 
 export const STAGE_LABELS: Record<StageName, string> = {
   validate: "Validate",

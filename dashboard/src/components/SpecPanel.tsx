@@ -13,15 +13,38 @@ interface Props {
   yaml: string;
   onChange: (yaml: string) => void;
   check: SpecState;
+  /** A contract line to show and highlight, e.g. from a violation card. The nonce makes repeats count. */
+  focus: { line: number; nonce: number } | null;
 }
 
-export function SpecPanel({ yaml, onChange, check }: Props) {
+export function SpecPanel({ yaml, onChange, check, focus }: Props) {
   const [mode, setMode] = useState<"form" | "yaml">("form");
   const parsed = useMemo(() => parseSpec(yaml), [yaml]);
   const editorRef = useRef<EditorInstance | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
   const [pendingReveal, setPendingReveal] = useState<number | null>(null);
   const [editorEpoch, setEditorEpoch] = useState(0); // bumps when Monaco has mounted
+  const [highlight, setHighlight] = useState<number | null>(null);
+  const decorations = useRef<string[]>([]);
+
+  // A violation card or coverage entry asked to show a contract line.
+  useEffect(() => {
+    if (!focus) return;
+    setHighlight(focus.line);
+    setPendingReveal(focus.line);
+    setMode("yaml");
+  }, [focus]);
+
+  // Mark the highlighted contract line in the editor.
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!editor || !monaco || mode !== "yaml") return;
+    decorations.current = editor.deltaDecorations(decorations.current, highlight ? [{
+      range: new monaco.Range(highlight, 1, highlight, 1),
+      options: { isWholeLine: true, className: "contract-highlight", linesDecorationsClassName: "contract-highlight-gutter" },
+    }] : []);
+  }, [highlight, editorEpoch, mode]);
 
   // Problems to show: YAML syntax errors found in the browser, otherwise the server's validation issues.
   const problems = useMemo(() => {
@@ -73,7 +96,7 @@ export function SpecPanel({ yaml, onChange, check }: Props) {
   return (
     <div className="column">
       <div className="column-head">
-        <Text className="column-title">Device</Text>
+        <Text className="column-title">Contract</Text>
         <SegmentedControl size="xs" value={mode} onChange={(v) => switchMode(v as "form" | "yaml")}
           data={[{ value: "form", label: "Form" }, { value: "yaml", label: "YAML" }]} />
       </div>
@@ -98,6 +121,7 @@ export function SpecPanel({ yaml, onChange, check }: Props) {
               onChange={(v) => onChange(v ?? "")}
               onMount={(editor, monaco) => {
                 editorRef.current = editor;
+                decorations.current = [];
                 monacoRef.current = monaco as unknown as typeof Monaco;
                 setEditorEpoch((n) => n + 1);
               }}
@@ -127,8 +151,8 @@ function ValidationBar({ check, problems, onReveal }: {
         {check.checking ? <Loader size={14} /> : <IconCircleCheck size={18} color="#20c997" />}
         <Text size="sm" c={check.checking ? "dimmed" : "teal.3"}>
           {check.checking ? "Checking…" : check.summary
-            ? `Valid spec · ${check.summary.path} · ${check.summary.state_fields} fields · ${check.summary.commands} commands`
-            : "Valid spec"}
+            ? `Valid contract · ${check.summary.path} · ${check.summary.state_fields} fields · ${check.summary.commands} commands`
+            : "Valid contract"}
         </Text>
       </Group>
     );

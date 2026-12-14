@@ -166,3 +166,172 @@ body {
   padding: 10px 12px;
   background: #151923;
 }
+
+/* ---- Checks grouped by kind ---- */
+
+.group-row td {
+  padding-top: 10px !important;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b7489;
+  border-bottom: 1px solid #232838;
+}
+
+/* ---- Fault lab ---- */
+
+.fault-lab {
+  margin: 10px 12px 8px;
+  padding: 10px 12px;
+  border: 1px solid #4a3620;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(255, 146, 43, 0.07), rgba(255, 146, 43, 0.02));
+}
+
+.fault-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.fault {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: start;
+  padding: 7px 9px;
+  border: 1px solid #2a3040;
+  border-radius: 6px;
+  background: #151923;
+  cursor: pointer;
+  transition: border-color 120ms, background 120ms;
+}
+
+.fault:hover {
+  border-color: #5c4a33;
+}
+
+.fault.on {
+  border-color: #fd7e14;
+  background: rgba(253, 126, 20, 0.1);
+}
+
+.fault-flag {
+  font-weight: 500;
+  color: #ffa94d;
+  font-size: 10.5px;
+}
+
+/* ---- Violation cards ---- */
+
+.violation {
+  border: 1px solid #5c2b31;
+  border-left: 3px solid #fa5252;
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: #1a1519;
+}
+
+.contract-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #11141b;
+  border: 1px solid #2a3040;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12.5px;
+}
+
+.contract-line:hover {
+  border-color: #12b886;
+}
+
+.contract-line .ln {
+  color: #5c667a;
+  min-width: 22px;
+  text-align: right;
+}
+
+.contract-line .code {
+  color: #e9ecef;
+  white-space: pre;
+}
+
+.contract-line .term {
+  margin-left: auto;
+  color: #63e6be;
+  font-size: 11px;
+}
+
+.expect-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.expect-grid > div {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #11141b;
+  overflow-wrap: anywhere;
+}
+
+.expect-grid .expect {
+  border: 1px solid #1f4d40;
+}
+
+.expect-grid .actual {
+  border: 1px solid #5c2b31;
+}
+
+.fate {
+  display: inline-flex;
+  padding: 3px 8px;
+  border-radius: 12px;
+}
+
+.fate.alive {
+  color: #96f2d7;
+  background: rgba(32, 201, 151, 0.1);
+}
+
+.fate.dead {
+  color: #ffa8a8;
+  background: rgba(250, 82, 82, 0.14);
+}
+
+/* ---- Coverage map ---- */
+
+.promise {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 8px;
+  align-items: start;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.promise:hover {
+  background: #151923;
+}
+
+.promise.failed {
+  background: rgba(250, 82, 82, 0.08);
+}
+
+/* ---- The contract line a violation points at ---- */
+
+.contract-highlight {
+  background: rgba(250, 82, 82, 0.18);
+}
+
+.contract-highlight-gutter {
+  background: #fa5252;
+  width: 4px !important;
+  margin-left: 3px;
+}

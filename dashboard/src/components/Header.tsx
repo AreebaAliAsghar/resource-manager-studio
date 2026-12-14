@@ -19,7 +19,7 @@ export function Header({ templates, template, onTemplate, target, serverDown, ch
         <div className="brand-mark">rm</div>
         <div>
           <Text fw={700} size="md" lh={1.1}>ResMgr Studio</Text>
-          <Text size="xs" c="dimmed" lh={1.2}>Describe a device · get a tested QNX resource manager</Text>
+          <Text size="xs" c="dimmed" lh={1.2}>Contract testing for QNX resource managers · generated or hand-written</Text>
         </div>
       </Group>
 
